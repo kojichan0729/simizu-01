@@ -24274,7 +24274,7 @@ function wksWrap(client, uid, offset, isAdmin) {
     join(path).then(() => {
       if (s.closed) return;
       s.channel = client.channel('wk-' + (++channelSeq) + '-' + Math.random().toString(36).slice(2, 8));
-      const changed = payload => { const r = payload && payload.new; if (r && r.path && inside(path, r.path)) receive({ row: r }); };
+      const changed = payload => { const r = payload && payload.new; if (r && r.path) wksRt.seen = true; if (r && r.path && inside(path, r.path)) receive({ row: r }); };
       const filter = 'path=like.' + path + '%';
       s.channel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'wk_nodes', filter: filter }, changed);
       s.channel.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'wk_nodes', filter: filter }, changed);
@@ -24288,8 +24288,9 @@ function wksWrap(client, uid, offset, isAdmin) {
     }).catch(e => { if (!s.closed && onError) onError(e); });
     const poll = setInterval(() => {
       const age = Date.now() - s.loadedAt;
-      if ((!s.up && age > WKS_CFG.downSync) || (!live && age > WKS_CFG.slowSync)) load();
-    }, 1000);
+      const gap = !s.up ? WKS_CFG.downSync : wksRt.seen ? (live ? 0 : WKS_CFG.slowSync) : (live ? WKS_CFG.liveCheck : WKS_CFG.quickCheck);
+      if (gap && age > gap) load();
+    }, 400);
     const close = () => {
       s.closed = true;
       clearInterval(poll);
@@ -24399,3 +24400,128 @@ wknOnLive = function () {
     g.got = Date.now();
   });
 };
+
+/* SPLIT24 */
+// ==========================================
+// 対戦の入口：種類 → 難易度 → 主催する／参加する
+// ==========================================
+const wknFlow = { step: 'kind', kind: '', stage: null, role: 'ninja' };
+
+// 通知（Realtime）が届いているかを覚えておき、届いていないうちは短い間隔で読み直す
+const wksRt = { seen: false };
+WKS_CFG.quickCheck = 3000;
+WKS_CFG.liveCheck = 700;
+
+function wknFlowLabel() {
+  const f = wknFlow;
+  if (f.kind === 'race') { const s = WKN_PRACTICE.find(x => x[0] === f.stage); return 'レース' + (s ? '　' + s[1] : ''); }
+  const b = wknBossStages().find(x => x.i === f.stage);
+  return 'ボス対忍者' + (b ? '　' + b.boss : '');
+}
+function wknFlowOpen(id, d) {
+  const f = wknFlow, now = wkNet.now();
+  if (!wknValidMatch(d) || d.status !== 'wait' || now - wknNum(d.at) > 15 * 60000) return false;
+  if (d.kind !== f.kind || d.stage !== f.stage) return false;
+  const players = wknObj(d.players);
+  if (players[wkNet.uid]) return false;
+  return Object.keys(players).length < (d.kind === 'race' ? WKN_CFG.raceMax : 2);
+}
+async function wknRandomMatch() {
+  const f = wknFlow;
+  wknMatchError('さがしています…');
+  let v;
+  try { v = await wkNet.once(wknRoom() + '/matches'); } catch (e) { wknMatchError('さがせませんでした。もう一度おためしください。'); return; }
+  v = wknObj(v);
+  const ids = Object.keys(v).filter(id => wknFlowOpen(id, v[id]));
+  if (ids.length) { const id = ids[Math.floor(Math.random() * ids.length)]; wknJoinMatch(id, v[id]); return; }
+  // 募集中の部屋がなければ、自分で作って待つ
+  wknCreate({ kind: f.kind, stage: f.stage }, f.kind === 'race' ? 'racer' : (Math.random() < 0.5 ? 'boss' : 'ninja'));
+}
+
+function wknRenderLobby(body) {
+  const f = wknFlow;
+  const go = (step, extra) => { Object.assign(f, { step: step }, extra || {}); wknRender(); };
+  const big = (cls, label, tag, fn) => {
+    const b = wknEl(body, 'button', 'btn ' + cls);
+    b.type = 'button';
+    wknEl(b, 'span', '', label);
+    wknEl(b, 'span', 'stage-tag', tag);
+    b.onclick = fn;
+    return b;
+  };
+  const back = to => wknBtn(body, '← もどる', '', () => go(to));
+  const msg = () => { const m = wknEl(body, 'div', 'wkn-err'); m.id = 'wkn-match-msg'; return m; };
+  if ((f.step !== 'kind' && !f.kind) || (f.kind === 'race' && !WKN_PRACTICE.some(s => s[0] === f.stage) && f.step !== 'kind' && f.step !== 'stage')) { f.step = 'kind'; f.kind = ''; }
+
+  if (f.step === 'kind') {
+    wknEl(body, 'div', 'wkn-head', '対戦のしゅるい');
+    big('btn-normal wkn-kind-race', 'レース', WKN_CFG.raceMax + '人まで', () => go('stage', { kind: 'race', stage: null }));
+    big('btn-story wkn-kind-duel', 'ボス対忍者', '2人', () => go('stage', { kind: 'duel', stage: null }));
+    return;
+  }
+  if (f.step === 'stage') {
+    if (f.kind === 'race') {
+      wknEl(body, 'div', 'wkn-head', '難易度をえらぶ');
+      const colors = ['btn-easy', 'btn-normal', 'btn-hard'];
+      WKN_PRACTICE.forEach((p, i) => big(colors[i % 3] + ' wkn-race', p[1].replace(/（.*）/, ''), (p[1].match(/（(.*)）/) || ['', 'RACE'])[1], () => go('mode', { stage: p[0] })));
+    } else {
+      wknEl(body, 'div', 'wkn-head', 'ボスをえらぶ');
+      const sel = wknEl(body, 'select', 'wkn-input wkn-boss-select');
+      wknBossStages().forEach(s => { const o = wknEl(sel, 'option', '', s.boss); o.value = String(s.i); });
+      big('btn-story wkn-boss-ok', 'このボスにする', 'BOSS', () => go('mode', { stage: Number(sel.value) }));
+    }
+    back('kind');
+    return;
+  }
+  wknEl(body, 'div', 'wkn-head', wknFlowLabel());
+  if (f.step === 'mode') {
+    big('btn-story wkn-host', '主催する', 'HOST', () => go('host'));
+    big('btn-practice wkn-guest', '参加する', 'JOIN', () => go('join'));
+    back('stage');
+    return;
+  }
+  if (f.step === 'host') {
+    if (f.kind === 'duel') {
+      wknEl(body, 'div', 'wkn-s', 'あなたの役');
+      const row = wknEl(body, 'div', 'wkn-tabs');
+      wknBtn(row, 'ボス', f.role === 'boss' ? 'on wkn-role-boss' : 'wkn-role-boss', () => go('host', { role: 'boss' }));
+      wknBtn(row, '忍者', f.role === 'ninja' ? 'on wkn-role-ninja' : 'wkn-role-ninja', () => go('host', { role: 'ninja' }));
+    }
+    big('btn-story wkn-create', '部屋を作成', 'CREATE', () => wknCreate({ kind: f.kind, stage: f.stage }, f.kind === 'race' ? 'racer' : f.role));
+    msg();
+    back('mode');
+    return;
+  }
+  if (f.step === 'join') {
+    big('btn-normal wkn-random', 'ランダムマッチ', 'RANDOM', () => wknRandomMatch());
+    big('btn-practice wkn-pick', '部屋に参加', 'ROOM', () => go('list'));
+    msg();
+    wknEl(body, 'div', 'wkn-s', wknFlowLink());
+    back('mode');
+    return;
+  }
+  if (f.step === 'list') {
+    wknEl(body, 'div', 'wkn-s', '募集中の部屋');
+    msg();
+    const list = wknEl(body, 'div', 'wkn-list');
+    wknSubs.push(wkNet.on(wknRoom() + '/matches', v => {
+      list.innerHTML = '';
+      v = wknObj(v);
+      const ids = Object.keys(v).filter(id => wknFlowOpen(id, v[id])).sort((a, b) => wknNum(v[b].at) - wknNum(v[a].at));
+      if (!ids.length) { wknEl(list, 'div', 'wkn-s', '募集中の部屋はありません。'); return; }
+      ids.forEach(id => {
+        const d = v[id], players = Object.values(d.players);
+        const card = wknEl(list, 'div', 'wkn-card');
+        wknEl(card, 'div', 'wkn-t', wknFlowLabel());
+        wknEl(card, 'div', 'wkn-s', players.map(p => wknStr(p.name, 10) + (d.kind === 'duel' ? '（' + (p.role === 'boss' ? 'ボス' : '忍者') + '）' : '')).join('、'));
+        wknBtn(card, '参加する', 'main', () => wknJoinMatch(id, d));
+      });
+    }));
+    wknEl(body, 'div', 'wkn-s', wknFlowLink());
+    back('join');
+  }
+}
+function wknFlowLink() {
+  if (!wkNet || wkNet.mode !== 'supabase') return '';
+  return '通信：' + (wksRt.seen ? 'リアルタイム' : '定期的に確認中（通知がまだ届いていません）');
+}
