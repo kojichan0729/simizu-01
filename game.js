@@ -24525,3 +24525,2921 @@ function wknFlowLink() {
   if (!wkNet || wkNet.mode !== 'supabase') return '';
   return '通信：' + (wksRt.seen ? 'リアルタイム' : '定期的に確認中（通知がまだ届いていません）');
 }
+
+/* SPLIT25 */
+// ==========================================
+// 混沌篇：秩序篇の完結後に始まる新しい物語
+// （ロボット工房の解放フラグまでが、この段階）
+// ==========================================
+const WKC_KEY = 'wallKickChaosData';
+const WKC_PER = 6;                // 1章の話数
+const WKC_FACTORY_IDX = 10;       // 第二章の5話目「深部の大工場」で、工房を見つける
+const WKC_G0 = GRAVITY;
+
+const wkcData = (function () {
+  const base = { v: 1, orderCompleted: false, chaosUnlocked: false, chaosProgress: 0, chaosIntroSeen: false, chaosChapterFlags: {}, robotFactoryUnlocked: false, robotFactoryTutorialSeen: false };
+  try {
+    const raw = localStorage.getItem(WKC_KEY);
+    if (raw) {
+      const o = JSON.parse(raw);
+      if (o && typeof o === 'object' && !Array.isArray(o)) {
+        ['orderCompleted', 'chaosUnlocked', 'chaosIntroSeen', 'robotFactoryUnlocked', 'robotFactoryTutorialSeen'].forEach(k => { base[k] = o[k] === true; });
+        base.chaosProgress = Math.max(0, Math.floor(Number(o.chaosProgress) || 0));
+        if (o.chaosChapterFlags && typeof o.chaosChapterFlags === 'object') Object.keys(o.chaosChapterFlags).forEach(k => { if (o.chaosChapterFlags[k] === true) base.chaosChapterFlags[k] = true; });
+      }
+    }
+  } catch (e) {
+    try { localStorage.setItem(WKC_KEY + '_broken', localStorage.getItem(WKC_KEY)); } catch (e2) {}
+  }
+  return base;
+})();
+function wkcSave() {
+  wkcData.chaosProgress = Math.max(wkcData.chaosProgress || 0, storyProgress.chaos || 0);
+  try { localStorage.setItem(WKC_KEY, JSON.stringify(wkcData)); } catch (e) {}
+}
+
+// ---------- 章とステージ ----------
+const WKC_CHAPTERS = [
+  { no: '第一章', title: '崩壊の兆し',
+    summary: '秩序の法典が閉じられた翌日から、世界は少しずつ歪み始めた。足もとの重さは気まぐれに変わり、床は理由もなく崩れる。',
+    ending: '傾きの番人も、裂け目の王も、悪意で動いてはいなかった。ただ、拠りどころだった「決まり」を失って、暴れていただけだった。' },
+  { no: '第二章', title: '失われた機械文明',
+    summary: '裂け目の底で、法典よりも古い、機械の遺跡を見つけた。眠っていた設計システムが、壁を蹴る者を待っていた。',
+    ending: '工場長は、最後まで「作る」ことをやめなかった。壊れた世界で、作り続けるという選択もあるのだと知った。' },
+  { no: '第三章', title: '創造の始まり',
+    summary: '設計図の森で、機械たちが勝手に形を組み替えている。壊れたものを、また別の形に作り直す世界が、そこにあった。',
+    ending: '模倣者は、誰かの形を借りることでしか立てなかった。それでも、借りた形から、新しい形が生まれることもある。' },
+  { no: '第四章', title: '混沌の核心',
+    summary: '重さも、時間も、昼夜も重なり合う場所。混沌を生み出している「核」が、そこで待っている。',
+    ending: '秩序だけでも、混沌だけでも、世界は息ができなかった。どちらでもない、新しい均衡を探す旅が始まる。' }
+];
+// [名前, 区域, 目標m, ボス, 豆知識]
+const WKC_STAGES = [
+  ['傾く回廊', '歪んだ重力', 200, null, '法典が閉じられても、条文の「重さ」だけは、まだ世界に残っている。'],
+  ['浮かぶ石畳', '歪んだ重力', 210, null, '床が軽くなる時間と、重くなる時間は、不規則に入れ替わる。'],
+  ['砕ける円柱', '崩れた法廷跡', 220, null, '崩れた柱の断面は、どれも同じ向きに裂けている。何かが、そこから出てきた跡だ。'],
+  ['傾きの番人', '歪んだ重力', 230, '傾きの番人・グラヴィ', '番人は、決まりのない世界で、守るべきものを失っていた。'],
+  ['裂ける空', '崩れた法廷跡', 240, null, '空に走る亀裂は、秩序の法陣の継ぎ目と、同じ形をしている。'],
+  ['裂け目の王', '世界の裂け目', 260, '裂け目の王・ブレイク', '裂け目は、壊れた場所ではない。まだ名前のついていない場所だ。'],
+
+  ['朽ちた坑道', '地下の遺跡', 250, null, '坑道の壁には、法典の条文より古い、歯車の紋様が刻まれている。'],
+  ['錆びた昇降機', '地下の遺跡', 260, null, '昇降機は、誰も乗せないまま、何千年も上下を繰り返していた。'],
+  ['眠る歯車林', '地下の遺跡', 270, null, '歯車の林は、風もないのに、ゆっくりと回っている。'],
+  ['朽ちた守衛機', '地下の遺跡', 280, '朽ちた守衛機・ゼロワン', '守衛機の記録は、最後の命令で止まっている。「ここを守れ」。'],
+  ['深部の大工場', '古代工場', 290, null, '工場の奥で、設計システムだけが、まだ眠らずにいた。'],
+  ['古代工場長', '古代工場', 300, '古代工場長・アルケー', '工場長の最後の仕事は、「次の誰かのために、設計図を残すこと」だった。'],
+
+  ['設計図の森', '創造の庭', 290, null, '設計図は、紙ではなく、光の線で、空中に描かれている。'],
+  ['試作機の墓場', '創造の庭', 300, null, '失敗した試作機は、捨てられたのではない。次の形の、部品になった。'],
+  ['組み上がる街', '創造の庭', 310, null, '街は、住む人を待たずに、勝手に組み上がっていく。'],
+  ['試作の獣', '創造の庭', 320, '試作の獣・プロトワン', '最初の試作は、いつも不格好で、いつも一番、力強い。'],
+  ['鏡の作業場', '創造の庭', 330, null, '作業場の鏡は、見る者の形を、少しだけ違う形で映す。'],
+  ['模倣の主', '創造の庭', 340, '模倣者・ミラージュ', '模倣は、創造の入り口だ。入ったあと、どちらへ進むかは、本人が決める。'],
+
+  ['均衡の裂け目', '混沌の核心', 330, null, '均衡は、保つものではなく、探し続けるものなのかもしれない。'],
+  ['ほどける空', '混沌の核心', 340, null, '空の糸がほどけて、昨日と明日が、同じ場所に垂れ下がっている。'],
+  ['重なる昼夜', '混沌の核心', 350, null, '昼と夜が重なった空に、星と太陽が、並んでいる。'],
+  ['均衡喰らい', '混沌の核心', 370, '均衡喰らい・ノイズ', '喰らわれた均衡は、消えたのではなく、形を変えて、混ざっている。'],
+  ['混沌の玉座へ', '混沌の核心', 380, null, '玉座に続く道は、足を踏み出すたびに、別の道に変わる。'],
+  ['混沌の主', '混沌の核心', 400, '混沌の主・カオス', '混沌の主が望んだのは、支配ではなく、「誰にも決められない明日」だった。']
+];
+const WKC_STORY = [
+  { open: ['― 第一章「崩壊の兆し」―', '法典は閉じられた。しかし、世界は静かにならなかった。', 'ツヅリ「足もとが、おかしい。重さが、勝手に変わっている。」', '決まりが外れた世界で、壁を蹴る。'],
+    mid: ['傾きの番人「ここを、通すな……通すなと、言われた……誰に？」', '番人は、命じた者の名を、もう思い出せない。'],
+    boss: ['裂け目の王「秩序が消えた。ならば、我らは、ようやく自由なのだ。」', 'ツヅリ「自由を求めるのは、間違いじゃない。……でも、壊すだけじゃ、足もとが無くなる。」'],
+    clear: '裂け目は閉じなかった。だが、その底から、微かな機械音が聞こえる。' },
+  { open: ['― 第二章「失われた機械文明」―', '裂け目の底には、法典よりも古い遺跡が眠っていた。', 'ツヅリ「歯車の模様……記録帳のどこにも、載っていない。」', '遺跡の奥から、誰かが、この世界を作り直した跡が見える。'],
+    mid: ['朽ちた守衛機「……命令を、確認。ここを……守れ。……何を？」', '守衛機は、守るものが無くなったことに、気づいていない。'],
+    boss: ['古代工場長「設計図は、残してある。……作れ。壊れた世界でも、作れ。」', 'ツヅリ「この人は、何千年も、誰かに渡す日を、待っていたんだ。」'],
+    clear: '工場長は、光の粒になって消えた。後には、起動したままの設計システムが残った。' },
+  { open: ['― 第三章「創造の始まり」―', '設計図の森では、機械たちが、勝手に形を組み替えている。', 'ツヅリ「壊れたものを、また別の形に作る……これも、この世界の息づかいなんだね。」', '作り直すことを、恐れない場所だ。'],
+    mid: ['試作の獣「ガ、ガ、ガ……まだ、完成じゃ、ない。」', '不格好な獣は、それでも、全力で立ち向かってくる。'],
+    boss: ['模倣者「私には、自分の形が無い。借りた形で、立っているだけだ。」', 'ツヅリ「借りた形から、始まるものもある。……君の形は、これから作ればいい。」'],
+    clear: '模倣者の姿が、少しだけ、自分自身の形に近づいた。' },
+  { open: ['― 第四章「混沌の核心」―', '重さも、時間も、昼夜も、重なり合う場所に着いた。', 'ツヅリ「ここが、混沌の核……秩序とは、正反対の場所。」', '正反対でありながら、どこか、法典の最後の頁に似ている。'],
+    mid: ['均衡喰らい「ガリ、ガリ、ガリ……均衡は、美味い。壊すほどに、味が変わる。」', '喰らわれた均衡は、消えずに、形を変えて混ざっている。'],
+    boss: ['混沌の主「秩序は、明日を決めた。混沌は、明日を決めない。……どちらが、自由だ？」', 'ツヅリ「どちらかだけじゃ、息ができない。……私たちは、その間を探す。」'],
+    clear: '混沌の主は、笑って、崩れていった。「間を……見つけたなら、教えに来い。」' }
+];
+WKC_CHAPTERS.forEach((c, i) => { c.lines = WKC_STORY[i]; });
+
+STORY_DATA.chaos = WKC_STAGES.map((s, i) => ({
+  name: s[0], region: s[1], goal: s[2], boss: s[3], trivia: s[4], lines: [], chapter: Math.floor(i / WKC_PER)
+}));
+
+// ---------- 新しいボス（秩序篇のボスと同じ作り方） ----------
+const WKC_BOSSES = WKC_STAGES.map(s => s[3]).filter(Boolean);
+const wkcRank = {};
+(function () {
+  const models = ['天秤の裁定者・リブラ', '調律神官・メタトロン', '絶対秩序神・オルド'];
+  const hues = [265, 300, 28, 18, 150, 190, 330, 0];
+  WKC_BOSSES.forEach((name, i) => {
+    const m = models[i % 3], hue = hues[i % hues.length];
+    BOSS_THEMES[name] = mkTheme(wklHsl(hue, 0.6, 0.32), wklHsl(hue, 0.85, 0.55), wklHsl((hue + 40) % 360, 0.85, 0.72), wklHsl(hue, 0.8, 0.48));
+    BOSS_SIG[name] = BOSS_SIG[m];
+    BOSS_PATTERNS[name] = BOSS_PATTERNS[m];
+    const moves = BOSS_MOVES[m] || [];
+    BOSS_MOVES[name] = moves.map((x, k) => ({ m: moves[(k + i) % moves.length].m, n: name.slice(0, 2) + 'の' + ['乱れ', '崩し', '揺らぎ'][k % 3], s: x.s }));
+    wkcRank[name] = 18 + Math.floor(i * 8 / WKC_BOSSES.length);
+  });
+})();
+const wkc25BaseRank = bossRank;
+bossRank = function (b) { return b && wkcRank[b.name] !== undefined ? wkcRank[b.name] : wkc25BaseRank(b); };
+WKL_CFG.highBosses.push(...WKC_BOSSES);
+
+// ---------- ステージの見た目と難しさ ----------
+const WKC_PAL = [
+  { bgTop: '#2E1065', bgBottom: '#6D28D9', wallColor: '#4C1D95', wallLight: '#A78BFA', wallDark: '#2E1065' },
+  { bgTop: '#1C1917', bgBottom: '#7C2D12', wallColor: '#57534E', wallLight: '#FB923C', wallDark: '#292524' },
+  { bgTop: '#0F172A', bgBottom: '#0E7490', wallColor: '#155E75', wallLight: '#67E8F9', wallDark: '#0C4A6E' },
+  { bgTop: '#1C0A0A', bgBottom: '#7F1D1D', wallColor: '#7F1D1D', wallLight: '#FCA5A5', wallDark: '#450A0A' }
+];
+const wkc25BaseConfig = buildStoryConfig;
+buildStoryConfig = function (arc, idx) {
+  if (arc !== 'chaos') return wkc25BaseConfig.apply(this, arguments);
+  const info = STORY_DATA.chaos[idx], ch = Math.floor(idx / WKC_PER), ratio = idx / STORY_DATA.chaos.length;
+  return Object.assign({
+    name: info.name, goalMeters: info.goal, isRecord: false, isStory: true, storyArc: 'chaos', storyIndex: idx, storyInfo: info,
+    spikeBandChance: Math.min(0.64, 0.4 + ratio * 0.24), minSpikes: 4, maxSpikes: 7,
+    movingSpikeChance: Math.min(0.55, 0.26 + ratio * 0.3), batChance: Math.min(0.72, 0.48 + ratio * 0.24),
+    birdInterval: Math.max(130, 210 - Math.floor(ratio * 80)), archerChance: 0.4
+  }, WKC_PAL[ch]);
+};
+
+// ---------- 重力の乱れ（章が進むほど強く） ----------
+const wkcFx = { t: 0, next: 300, left: 0, mode: 0 };
+function wkcPlaying() { return gameState === 'playing' && currentDifficulty === 'story' && currentStoryArc === 'chaos'; }
+function wkcFxReset() { Object.assign(wkcFx, { t: 0, next: 300, left: 0, mode: 0 }); if (GRAVITY !== WKC_G0) GRAVITY = WKC_G0; }
+const wkc25BaseUpdate = update;
+update = function () {
+  if (wkcPlaying() && !utBox.on) {
+    const ch = Math.floor(currentStoryIndex / WKC_PER);
+    wkcFx.t++;
+    if (wkcFx.left > 0) {
+      wkcFx.left--;
+      GRAVITY = WKC_G0 * (wkcFx.mode ? 1.18 + 0.05 * ch : 0.8 - 0.04 * ch);
+      if (wkcFx.left === 0) GRAVITY = WKC_G0;
+    } else if (wkcFx.t >= wkcFx.next) {
+      wkcFx.mode = Math.random() < 0.5 ? 1 : 0;
+      wkcFx.left = 140;
+      wkcFx.next = wkcFx.t + 140 + 420 + Math.floor(Math.random() * 300);
+    }
+  } else if (GRAVITY !== WKC_G0) GRAVITY = WKC_G0;
+  return wkc25BaseUpdate.apply(this, arguments);
+};
+// ほかのモードに重力の乱れを持ち越さない
+setInterval(() => { if (!wkcPlaying() && GRAVITY !== WKC_G0) GRAVITY = WKC_G0; }, 400);
+const wkc25BaseDraw = draw;
+draw = function () {
+  wkc25BaseDraw.apply(this, arguments);
+  if (!wkcPlaying() || wkcFx.left <= 0) return;
+  const a = Math.min(1, wkcFx.left / 20, (140 - wkcFx.left) / 12);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 0.16 * a;
+  ctx.fillStyle = wkcFx.mode ? '#7C3AED' : '#22D3EE';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.globalAlpha = 0.9 * a;
+  ctx.fillStyle = '#1E1E24';
+  ctx.fillRect(canvas.width / 2 - 92, 74, 184, 24);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = 'bold 13px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(wkcFx.mode ? '重力が、重い！' : '重力が、軽い！', canvas.width / 2, 91);
+  ctx.restore();
+};
+
+// ---------- 解放の判定 ----------
+function wkcOrderDone() {
+  const last = WKL_ORDER_LIST.length - 1;
+  if (last < 0) return false;
+  return (storyProgress.order || 0) >= WKL_ORDER_LIST.length && wklData.story[WKL_ORDER_LIST[last].ritsu + ':clear'] === true;
+}
+function wkcSyncUnlock() {
+  if (wkcData.chaosUnlocked) return;
+  // 過去のセーブで、最終話まで確実にクリアしているときだけ解放する
+  if (wkcData.orderCompleted || wkcOrderDone()) {
+    wkcData.orderCompleted = true;
+    wkcData.chaosUnlocked = true;
+    wkcSave();
+  }
+}
+if (wkcData.chaosUnlocked) storyProgress.chaos = Math.min(STORY_DATA.chaos.length, Math.max(storyProgress.chaos || 0, wkcData.chaosProgress || 0));
+wkcSyncUnlock();
+
+// ---------- 画面（暗転の演出） ----------
+let wkcBusy = false;
+const wkcLayer = document.createElement('div');
+wkcLayer.id = 'wkc-layer';
+wkcLayer.style.cssText = 'position:absolute;inset:0;z-index:99999;background:#000;display:none;overflow:hidden;color:#fff;touch-action:manipulation;';
+const wkcCv = document.createElement('canvas');
+wkcCv.width = 420; wkcCv.height = 720;
+wkcCv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;';
+const wkcText = document.createElement('div');
+wkcText.style.cssText = 'position:absolute;left:0;right:0;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px;font-weight:900;line-height:1.9;pointer-events:none;white-space:pre-line;text-shadow:0 0 14px rgba(0,0,0,.9);';
+const wkcSkip = document.createElement('button');
+wkcSkip.type = 'button';
+wkcSkip.textContent = 'SKIP ▶▶';
+wkcSkip.style.cssText = 'position:absolute;right:12px;top:12px;z-index:2;background:rgba(0,0,0,.55);color:#fff;border:2px solid #fff;border-radius:3px;padding:5px 12px;font-weight:900;font-size:12px;cursor:pointer;';
+wkcLayer.append(wkcCv, wkcText, wkcSkip);
+document.getElementById('game-wrapper').appendChild(wkcLayer);
+const wkcCtx = wkcCv.getContext('2d');
+
+function wkcAudioStart(kind) {
+  if (!bgmOn) return null;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ac = new AC();
+    if (ac.state === 'suspended') ac.resume();
+    const out = ac.createGain();
+    out.gain.value = 0;
+    out.connect(ac.destination);
+    const lp = ac.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 340;
+    lp.connect(out);
+    const oscs = [];
+    (kind === 'chaos' ? [55, 77.8, 110.5] : [82.4, 123.5, 164.8]).forEach((f, i) => {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = kind === 'chaos' && i < 2 ? 'sawtooth' : 'triangle';
+      o.frequency.value = f; g.gain.value = 0.22;
+      o.connect(g); g.connect(lp); o.start(); oscs.push([o, f]);
+    });
+    out.gain.linearRampToValueAtTime(kind === 'chaos' ? 0.16 : 0.1, ac.currentTime + 3);
+    return {
+      ac: ac, oscs: oscs, out: out,
+      beep: (f, len) => { try { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(0.05, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + (len || 0.18)); o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + (len || 0.18)); } catch (e) {} },
+      stop: () => { try { out.gain.cancelScheduledValues(ac.currentTime); out.gain.setValueAtTime(out.gain.value, ac.currentTime); out.gain.linearRampToValueAtTime(0, ac.currentTime + 0.4); setTimeout(() => { try { oscs.forEach(x => x[0].stop()); ac.close(); } catch (e) {} }, 600); } catch (e) {} }
+    };
+  } catch (e) { return null; }
+}
+function wkcMuteBgm(on) {
+  [BGM_HOME, BGM_NORMAL, BGM_BOSS].forEach(a => {
+    if (on) { if (a._wkcVol === undefined) a._wkcVol = a.volume; a.volume = 0; }
+    else if (a._wkcVol !== undefined) { a.volume = a._wkcVol; delete a._wkcVol; }
+  });
+}
+
+// ---------- 秩序の終焉 → 混沌の出現 ----------
+function wkcPlayScene(onDone) {
+  if (wkcBusy) return;
+  wkcBusy = true;
+  const W = 420, H = 720, cx = W / 2, cy = H / 2;
+  wkcMuteBgm(true);
+  const audio = wkcAudioStart('chaos');
+  wkcLayer.style.display = 'block';
+  wkcText.innerHTML = '';
+  // 法陣の線（同心の多角形）と、亀裂
+  const rings = [];
+  for (let r = 1; r <= 7; r++) { const n = 6, rad = 40 + r * 30, rot = r * 0.2; for (let k = 0; k < n; k++) rings.push({ a: rot + k * Math.PI * 2 / n, b: rot + (k + 1) * Math.PI * 2 / n, rad: rad, vx: (Math.random() - 0.5) * 9, vy: (Math.random() - 0.5) * 9, vr: (Math.random() - 0.5) * 0.05 }); }
+  const cracks = [];
+  for (let c = 0; c < 11; c++) { let x = cx, y = cy, a = Math.random() * Math.PI * 2; const pts = [[x, y]]; for (let s = 0; s < 9; s++) { a += (Math.random() - 0.5) * 1.1; x += Math.cos(a) * (28 + Math.random() * 40); y += Math.sin(a) * (28 + Math.random() * 40); pts.push([x, y]); } cracks.push(pts); }
+  const t0 = performance.now();
+  let raf = 0, phase = 'scene', skipped = false, page = 0, lastT = t0;
+  const line = (t, size, y, alpha, color) => { wkcCtx.save(); wkcCtx.globalAlpha = alpha; wkcCtx.fillStyle = color || '#fff'; wkcCtx.font = '900 ' + size + 'px sans-serif'; wkcCtx.textAlign = 'center'; wkcCtx.fillText(t, cx, y); wkcCtx.restore(); };
+  const setText = (txt, alpha, size) => { wkcText.textContent = txt; wkcText.style.opacity = String(Math.max(0, Math.min(1, alpha))); wkcText.style.fontSize = (size || 20) + 'px'; };
+
+  const finish = () => {
+    if (phase === 'done') return;
+    phase = 'done';
+    cancelAnimationFrame(raf);
+    wkcLayer.removeEventListener('pointerdown', onTap);
+    wkcSkip.onclick = null;
+    wkcLayer.style.display = 'none';
+    wkcText.textContent = '';
+    if (audio) audio.stop();
+    wkcMuteBgm(false);
+    wkcBusy = false;
+    try { onDone(); } catch (e) {}
+  };
+  const PROLOGUE = [
+    '秩序の法典は、最後の頁を閉じた。\n世界は、静かになるはずだった。',
+    'だが、閉じたはずの頁の隙間から、\n名前のない揺らぎが、溢れ出した。',
+    '重さは気まぐれに変わり、床は忘れたように崩れ、\n時間は、行きつ戻りつを始めた。',
+    'ツヅリ「これは、罰でも、裁きでもない。\n秩序が外れた世界が、息をしているんだ。」',
+    '自由と、崩壊と。\nその両方の中で、壁を蹴る。'
+  ];
+  let pageT = 0;
+  const toPrologue = () => { phase = 'prologue'; page = 0; pageT = performance.now(); wkcSkip.textContent = 'SKIP ▶▶'; };
+  const onTap = () => {
+    if (phase === 'prologue') { page++; pageT = performance.now(); if (page >= PROLOGUE.length) finish(); }
+  };
+  wkcLayer.addEventListener('pointerdown', onTap);
+  wkcSkip.onclick = e => { e.stopPropagation(); if (phase === 'scene') { skipped = true; toPrologue(); } else finish(); };
+
+  const frame = now => {
+    if (phase === 'done') return;
+    const t = (now - t0) / 1000;
+    wkcCtx.setTransform(1, 0, 0, 1, 0, 0);
+    wkcCtx.globalAlpha = 1;
+    if (phase === 'prologue') {
+      wkcCtx.fillStyle = '#05000A'; wkcCtx.fillRect(0, 0, W, H);
+      for (let i = 0; i < 40; i++) { const x = (i * 97 + now * 0.01 * (1 + i % 3)) % W, y = (i * 53 + now * 0.02) % H; wkcCtx.fillStyle = 'rgba(167,139,250,' + (0.1 + (i % 5) * 0.05) + ')'; wkcCtx.fillRect(x, y, 2, 2); }
+      const dt = (now - pageT) / 1000;
+      setText(PROLOGUE[page] + '\n\n（タップで次へ　' + (page + 1) + '/' + PROLOGUE.length + '）', Math.min(1, dt / 0.8), 17);
+      raf = requestAnimationFrame(frame);
+      return;
+    }
+    // 背景：金 → 黒・紫・赤
+    const k2 = Math.max(0, Math.min(1, (t - 3.6) / 4));
+    wkcCtx.fillStyle = 'rgb(' + Math.round(26 * (1 - k2) + 14 * k2) + ',' + Math.round(20 * (1 - k2) + 0) + ',' + Math.round(5 * (1 - k2) + 22 * k2) + ')';
+    wkcCtx.fillRect(0, 0, W, H);
+    const shake = t > 3.6 && t < 10.2 ? (t < 7.4 ? 2 + (t - 3.6) * 1.2 : 8) : 0;
+    wkcCtx.save();
+    if (shake) wkcCtx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+    // 法陣
+    const fade = t < 3.6 ? 1 - Math.max(0, t - 1.5) / 3 : 0.22;
+    const jit = t < 3.6 ? Math.max(0, t - 1.8) * 3 : 5;
+    if (t < 10.2) {
+      rings.forEach((g, i) => {
+        let dx = 0, dy = 0, rot = 0;
+        if (t > 7.4) { const u = t - 7.4; dx = g.vx * u * 40; dy = g.vy * u * 40; rot = g.vr * u * 20; }
+        const a = g.a + rot + t * 0.05 * (i % 2 ? 1 : -1);
+        const b = g.b + rot + t * 0.05 * (i % 2 ? 1 : -1);
+        wkcCtx.strokeStyle = t < 3.6 ? 'rgba(250,204,21,' + (0.9 * fade) + ')' : (i % 3 === 0 ? 'rgba(220,38,38,0.8)' : i % 3 === 1 ? 'rgba(124,58,237,0.8)' : 'rgba(250,204,21,0.45)');
+        wkcCtx.lineWidth = 2;
+        wkcCtx.beginPath();
+        wkcCtx.moveTo(cx + dx + Math.cos(a) * g.rad + (Math.random() - 0.5) * jit, cy + dy + Math.sin(a) * g.rad + (Math.random() - 0.5) * jit);
+        wkcCtx.lineTo(cx + dx + Math.cos(b) * g.rad + (Math.random() - 0.5) * jit, cy + dy + Math.sin(b) * g.rad + (Math.random() - 0.5) * jit);
+        wkcCtx.stroke();
+      });
+    }
+    // 亀裂
+    if (t > 3.6 && t < 10.2) {
+      const grow = Math.min(1, (t - 3.6) / 3.2);
+      cracks.forEach((pts, ci) => {
+        const n = Math.floor(pts.length * grow);
+        wkcCtx.strokeStyle = ci % 2 ? '#DC2626' : '#C084FC';
+        wkcCtx.lineWidth = 3 - (ci % 3) * 0.6;
+        wkcCtx.beginPath();
+        for (let i = 0; i < n; i++) { if (i === 0) wkcCtx.moveTo(pts[i][0], pts[i][1]); else wkcCtx.lineTo(pts[i][0], pts[i][1]); }
+        wkcCtx.stroke();
+      });
+      for (let i = 0; i < 6; i++) { wkcCtx.fillStyle = 'rgba(' + (i % 2 ? '220,38,38' : '124,58,237') + ',' + (0.05 + Math.random() * 0.12) + ')'; wkcCtx.fillRect(Math.random() * W, Math.random() * H, 40 + Math.random() * 160, 2 + Math.random() * 10); }
+    }
+    wkcCtx.restore();
+    // 文章と音の変化
+    if (t < 3.6) setText('秩序は、永遠ではなかった。', (t - 0.8) / 0.9, 21);
+    else if (t < 7.4) setText('秩序は、永遠ではなかった。', 1 - (t - 4.6) / 1.2, 21);
+    else setText('', 0);
+    if (audio) audio.oscs.forEach((x, i) => { try { x[0].frequency.value = x[1] * (1 + (t > 3.6 ? 0.04 * Math.sin(t * (3 + i * 2)) * Math.min(1, (t - 3.6) / 3) : 0)); } catch (e) {} });
+    // 発光 → 暗転
+    if (t >= 10.2 && t < 10.95) {
+      const f = t < 10.5 ? (t - 10.2) / 0.3 : 1 - (t - 10.5) / 0.45;
+      wkcCtx.fillStyle = '#000'; wkcCtx.fillRect(0, 0, W, H);
+      wkcCtx.fillStyle = 'rgba(255,255,255,' + Math.max(0, Math.min(1, f)) + ')'; wkcCtx.fillRect(0, 0, W, H);
+    } else if (t >= 10.95) {
+      wkcCtx.fillStyle = '#05000A'; wkcCtx.fillRect(0, 0, W, H);
+      const u = Math.min(1, (t - 10.95) / 1.2), gl = Math.random() < 0.18 ? 6 : 2;
+      wkcCtx.save(); wkcCtx.globalAlpha = u;
+      wkcCtx.font = '900 76px sans-serif'; wkcCtx.textAlign = 'center';
+      wkcCtx.fillStyle = 'rgba(220,38,38,0.85)'; wkcCtx.fillText('CHAOS', cx - gl, cy - 10);
+      wkcCtx.fillStyle = 'rgba(34,211,238,0.85)'; wkcCtx.fillText('CHAOS', cx + gl, cy - 10 + (gl > 2 ? 3 : 0));
+      wkcCtx.fillStyle = '#fff'; wkcCtx.fillText('CHAOS', cx, cy - 10);
+      wkcCtx.font = '900 30px sans-serif'; wkcCtx.fillText('混 沌 篇', cx, cy + 56);
+      wkcCtx.restore();
+      for (let i = 0; i < 5; i++) { wkcCtx.fillStyle = 'rgba(124,58,237,' + (0.1 * u) + ')'; wkcCtx.fillRect(Math.random() * W, cy - 80 + Math.random() * 160, 60 + Math.random() * 120, 2); }
+      if (t > 15.2) { toPrologue(); }
+    }
+    raf = requestAnimationFrame(frame);
+  };
+  raf = requestAnimationFrame(frame);
+}
+
+// ---------- 古代工場の発見（ロボット工房の解放） ----------
+function wkcFactoryEvent(onDone) {
+  if (wkcBusy) return;
+  wkcBusy = true;
+  const W = 420, H = 720;
+  wkcMuteBgm(true);
+  const audio = wkcAudioStart('factory');
+  wkcLayer.style.display = 'block';
+  const steps = [
+    [0.4, '古代施設の奥に、\n巨大な工場が眠っていた。', 3.6],
+    [4.0, '壊れた機械の内部で、\n設計システムだけが、まだ息をしている。', 3.8],
+    [8.0, '設計システムが、\nあなたを認識した。', 3.0],
+    [11.4, '', 0],
+    [15.2, '創造システムを起動します', 2.6]
+  ];
+  const t0 = performance.now();
+  let raf = 0, done = false, beeps = 0;
+  const cols = 7, rows = 9;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    cancelAnimationFrame(raf);
+    wkcLayer.removeEventListener('pointerdown', onTap);
+    wkcSkip.onclick = null;
+    wkcLayer.style.display = 'none';
+    wkcText.textContent = '';
+    if (audio) audio.stop();
+    wkcMuteBgm(false);
+    wkcBusy = false;
+    if (!wkcData.robotFactoryUnlocked) { wkcData.robotFactoryUnlocked = true; wkcData.chaosChapterFlags['factory'] = true; wkcSave(); }
+    try { onDone && onDone(); } catch (e) {}
+  };
+  const onTap = () => { if ((performance.now() - t0) / 1000 > 18.5) finish(); };
+  wkcLayer.addEventListener('pointerdown', onTap);
+  wkcSkip.onclick = e => { e.stopPropagation(); finish(); };
+  const frame = now => {
+    if (done) return;
+    const t = (now - t0) / 1000;
+    wkcCtx.setTransform(1, 0, 0, 1, 0, 0);
+    wkcCtx.fillStyle = '#07090D'; wkcCtx.fillRect(0, 0, W, H);
+    // 歯車の影
+    for (let g = 0; g < 4; g++) {
+      const gx = 70 + g * 95, gy = 200 + (g % 2) * 260, r = 46 + g * 6, a = t * (g % 2 ? 0.3 : -0.3);
+      wkcCtx.save(); wkcCtx.translate(gx, gy); wkcCtx.rotate(a); wkcCtx.fillStyle = 'rgba(39,48,64,0.85)';
+      wkcCtx.beginPath();
+      for (let i = 0; i < 24; i++) { const rr = i % 2 ? r - 8 : r + 4, an = i * Math.PI / 12; wkcCtx.lineTo(Math.cos(an) * rr, Math.sin(an) * rr); }
+      wkcCtx.closePath(); wkcCtx.fill(); wkcCtx.restore();
+    }
+    // 照明が、手前から奥へ順番に点灯
+    const total = cols * rows, lit = t < 11.4 ? 0 : Math.min(total, Math.floor((t - 11.4) / 3.6 * total));
+    while (beeps < Math.floor(lit / 9) && audio) { audio.beep(440 + beeps * 70, 0.15); beeps++; }
+    for (let i = 0; i < total; i++) {
+      const c = i % cols, r = Math.floor(i / cols), x = 26 + c * 55, y = 90 + r * 62;
+      const on = i < lit;
+      wkcCtx.fillStyle = on ? 'rgba(251,191,36,' + (0.75 + 0.15 * Math.sin(t * 6 + i)) + ')' : 'rgba(60,66,80,0.5)';
+      wkcCtx.fillRect(x, y, 36, 10);
+      if (on) { wkcCtx.fillStyle = 'rgba(251,191,36,0.07)'; wkcCtx.fillRect(x - 10, y + 10, 56, 38); }
+    }
+    let txt = '', alpha = 0, size = 19;
+    steps.forEach(s => { if (t >= s[0] && t < s[0] + s[2]) { txt = s[1]; alpha = Math.min(1, (t - s[0]) / 0.6, (s[0] + s[2] - t) / 0.6 + 0.0); } });
+    if (t >= 18.2 - 3) {
+      const u = Math.min(1, (t - 15.2 - 2.6) / 1.0);
+      if (t >= 17.8) {
+        wkcCtx.save(); wkcCtx.globalAlpha = Math.max(0, u);
+        wkcCtx.fillStyle = 'rgba(0,0,0,0.65)'; wkcCtx.fillRect(0, 280, W, 150);
+        wkcCtx.font = '900 33px sans-serif'; wkcCtx.textAlign = 'center';
+        wkcCtx.shadowColor = '#22D3EE'; wkcCtx.shadowBlur = 20; wkcCtx.fillStyle = '#E0F2FE';
+        wkcCtx.fillText('ROBOT FACTORY', W / 2, 345); wkcCtx.fillStyle = '#4ADE80'; wkcCtx.fillText('UNLOCKED', W / 2, 388);
+        wkcCtx.restore();
+        txt = '（タップで閉じる）'; alpha = Math.max(0, u); size = 12;
+        wkcText.style.justifyContent = 'flex-end';
+      }
+    }
+    wkcText.textContent = txt; wkcText.style.opacity = String(Math.max(0, alpha)); wkcText.style.fontSize = size + 'px';
+    if (t < 17.8) wkcText.style.justifyContent = 'center';
+    raf = requestAnimationFrame(frame);
+  };
+  raf = requestAnimationFrame(frame);
+}
+
+// ---------- いつ演出を出すか ----------
+function wkcMaybeRun() {
+  if (wkcBusy || gameState === 'playing') return false;
+  wkcSyncUnlock();
+  if (!wkcData.chaosUnlocked) return false;
+  if (!wkcData.chaosIntroSeen) {
+    wkcPlayScene(() => {
+      wkcData.chaosIntroSeen = true;
+      wkcSave();
+      wkcEnsureTab();
+      openStorySelect();
+      switchStoryTab('chaos');
+    });
+    return true;
+  }
+  if (!wkcData.robotFactoryUnlocked && (storyProgress.chaos || 0) > WKC_FACTORY_IDX) {
+    wkcFactoryEvent(() => { if (!screenStory.classList.contains('hidden')) switchStoryTab(currentStoryArc); });
+    return true;
+  }
+  return false;
+}
+
+// ---------- 秩序篇・混沌篇の、ステージ後の処理 ----------
+const wkc25BaseResult = showResult;
+showResult = function (isClear) {
+  const wasPlaying = gameState === 'playing';
+  const story = currentDifficulty === 'story';
+  const arc = currentStoryArc, idx = currentStoryIndex;
+  wkc25BaseResult.apply(this, arguments);
+  if (!story || !isClear || !wasPlaying || screenResult.classList.contains('hidden')) return;
+  if (arc === 'order' && idx === WKL_ORDER_LIST.length - 1) {
+    // 秩序篇の最終話を、実際にプレイしてクリアしたときだけ
+    wkcData.orderCompleted = true;
+    wkcData.chaosUnlocked = true;
+    wkcSave();
+    wkcEnsureTab();
+    return;
+  }
+  if (arc !== 'chaos' || !wkcData.chaosUnlocked) return;
+  const ch = Math.floor(idx / WKC_PER), local = idx % WKC_PER, info = STORY_DATA.chaos[idx];
+  wkcSave();
+  const head = document.getElementById('trivia-header'), body = document.getElementById('trivia-body');
+  document.getElementById('result-trivia-box').classList.remove('hidden');
+  const last = idx === STORY_DATA.chaos.length - 1;
+  if (local === WKC_PER - 1) {
+    head.textContent = '[混沌篇] ' + WKC_CHAPTERS[ch].no + ' 完';
+    body.textContent = WKC_STORY[ch].clear + '\n\n' + WKC_CHAPTERS[ch].ending;
+    if (last) document.getElementById('result-title').textContent = '混沌篇 完結';
+  } else {
+    head.textContent = '[混沌篇] 揺らぎのメモ';
+    body.textContent = info.trivia;
+  }
+  if (idx === WKC_FACTORY_IDX && !wkcData.robotFactoryUnlocked) setTimeout(() => { if (!wkcBusy && !screenResult.classList.contains('hidden')) wkcMaybeRun(); }, 700);
+};
+
+// ステージの最初に、物語の会話を出す（章の最初・ボスの前）
+const wkc25BaseStart = startGame;
+startGame = function () {
+  wkcFxReset();
+  const r = wkc25BaseStart.apply(this, arguments);
+  if (gameState !== 'playing' || currentDifficulty !== 'story' || currentStoryArc !== 'chaos') return r;
+  const idx = currentStoryIndex, ch = Math.floor(idx / WKC_PER), local = idx % WKC_PER;
+  const kind = local === 0 ? 'open' : local === 3 ? 'mid' : local === 5 ? 'boss' : null;
+  if (!kind || !wkcData.chaosUnlocked) return r;
+  const key = ch + ':' + kind;
+  if (wkcData.chaosChapterFlags[key]) return r;
+  utPush(WKC_STORY[ch][kind].slice(), STORY_DATA.chaos[idx].name);
+  wklStoryQueue = utBox.q;
+  wkcData.chaosChapterFlags[key] = true;
+  wkcSave();
+  return r;
+};
+
+const wkc25BaseNext = playNextStoryStage;
+playNextStoryStage = function () {
+  if (currentStoryArc === 'chaos') {
+    if (currentStoryIndex + 1 < STORY_DATA.chaos.length) startGame('story', 'chaos', currentStoryIndex + 1);
+    else openStorySelect();
+    return;
+  }
+  return wkc25BaseNext.apply(this, arguments);
+};
+
+// ---------- ステージ一覧のタブ ----------
+function wkcEnsureTab() {
+  const tabs = document.querySelector('.story-tabs');
+  if (!wkcData.chaosUnlocked || !tabs) return;
+  let btn = document.getElementById('tab-chaos');
+  if (!btn) {
+    btn = document.createElement('button');
+    btn.id = 'tab-chaos';
+    btn.className = 'story-tab';
+    btn.style.background = 'linear-gradient(135deg, #4C1D95 0%, #7F1D1D 100%)';
+    btn.style.color = '#F5F3FF';
+    btn.onclick = () => switchStoryTab('chaos');
+    tabs.appendChild(btn);
+  }
+  btn.textContent = '混沌篇 (' + STORY_DATA.chaos.length + ')';
+}
+function wkcDecorateList() {
+  const list = document.getElementById('story-stage-list');
+  const items = Array.from(list.querySelectorAll('.story-item'));
+  for (let ch = WKC_CHAPTERS.length - 1; ch >= 0; ch--) {
+    const first = items[ch * WKC_PER];
+    if (!first) continue;
+    const h = document.createElement('div');
+    h.className = 'wkc-chapter';
+    h.textContent = WKC_CHAPTERS[ch].no + '「' + WKC_CHAPTERS[ch].title + '」';
+    h.style.cssText = 'align-self:center;margin:8px 0 2px;padding:2px 12px;background:#1E1B4B;color:#E9D5FF;font-size:12px;font-weight:900;border-radius:2px;';
+    list.insertBefore(h, first);
+  }
+}
+const wkc25BaseSwitch = switchStoryTab;
+switchStoryTab = function (arc) {
+  wkcSyncUnlock();
+  if (arc === 'chaos' && !wkcData.chaosUnlocked) arc = 'japan';
+  wkc25BaseSwitch.call(this, arc);
+  wkcEnsureTab();
+  const t = document.getElementById('tab-chaos');
+  if (t) t.classList.toggle('active', arc === 'chaos');
+  if (arc === 'chaos') wkcDecorateList();
+};
+const wkc25BaseOpen = openStorySelect;
+openStorySelect = function () {
+  const r = wkc25BaseOpen.apply(this, arguments);
+  wkcEnsureTab();
+  wkcMaybeRun();
+  return r;
+};
+// 秩序篇の終章（記録帳）を閉じたあとに、移行の演出へ
+wklRecap.querySelector('button').addEventListener('click', () => { setTimeout(wkcMaybeRun, 120); });
+wkcEnsureTab();
+
+/* SPLIT26 */
+// ============================================================
+// ロボット工房（第3段階）：ガレージ・組み立てエディター・基本パーツ・保存読込
+// ・混沌篇の「工房解放」を済ませたあとだけ開ける（専用フラグ robotFactoryUnlocked）
+// ・保存は別のキー（wallKickFactoryData_v1）。ゲームのセーブには触れない
+// ============================================================
+const WKF_KEY = 'wallKickFactoryData_v1';
+const WKF_VER = 1;
+const WKF_MAX_PARTS = 400;
+const WKF_MAX_BYTES = 3000000;
+const WKF_LAYERS = ['背景', '背面装甲', '内部機構', '骨格', '関節', '前面装甲', '武器', '装飾', '発光・エフェクト'];
+const WKF_CATS = [['frame', '基本フレーム'], ['arm', '腕・手'], ['leg', '脚・移動'], ['joint', '関節・接続'], ['power', '動力・電力'],
+  ['weapon', '武器'], ['sensor', 'センサー・制御'], ['armor', '装甲・装飾'], ['block', 'ブロック']];
+const WKF_CAT_LAYER = { frame: 3, arm: 4, leg: 4, joint: 4, power: 2, weapon: 6, sensor: 2, armor: 5, block: 3 };
+const WKF_MATS = {
+  iron: { name: '鉄', m: 1, h: 1 }, steel: { name: '鋼', m: 1.2, h: 1.6 }, alloy: { name: '軽量合金', m: 0.6, h: 0.8 },
+  rubber: { name: 'ゴム', m: 0.5, h: 0.5 }, glass: { name: 'ガラス', m: 0.7, h: 0.4 }, wood: { name: '木材', m: 0.6, h: 0.5 }, stone: { name: '石材', m: 1.5, h: 1.1 }
+};
+const WKF_SWATCH = ['#8A94A6', '#C0C8D6', '#5B6472', '#E5484D', '#F97316', '#FACC15', '#34D399', '#38BDF8', '#6366F1', '#C084FC', '#F472B6', '#1F2937', '#FFFFFF', '#A16207'];
+
+// id|名前|幅|高さ|質量|耐久|形|色|発電|電池|消費
+const WKF_RAW = {
+frame: `f01|標準胴体|3|4|12|120|rect|#8A94A6|0|0|0
+f02|軽量胴体|3|4|7|70|rect|#B8C4D6|0|0|0
+f03|重装甲胴体|4|4|30|300|rect|#5B6472|0|0|0
+f04|細身胴体|2|4|8|80|cap|#9AA6B8|0|0|0
+f05|箱型胴体|4|4|16|150|rect|#7C8798|0|0|0
+f06|球体胴体|4|4|14|130|circ|#A0AABB|0|0|0
+f07|多角形胴体|4|4|15|140|hex|#8E99AB|0|0|0
+f08|大型胴体|5|6|28|260|rect|#6F7A8C|0|0|0
+f09|小型胴体|2|3|5|50|rect|#A9B4C6|0|0|0
+f10|中空フレーム|4|4|6|90|frame|#7A8497|0|0|0
+f11|骨格フレーム|3|5|5|80|truss|#8691A4|0|0|0
+f12|背面フレーム|4|5|8|100|truss|#6B7587|0|0|0
+f13|拡張フレーム|2|2|3|40|truss|#97A2B5|0|0|0
+f14|頭部|2|2|3|40|round|#C0C8D6|0|0|0
+f15|小型頭部|1|1|1|20|round|#C9D0DC|0|0|0
+f16|大型頭部|3|3|6|70|round|#B2BBCB|0|0|0
+f17|センサー頭部|2|2|4|45|dome|#9FB4D0|0|0|2
+f18|カメラ頭部|2|2|4|45|eye|#B7C3D6|0|0|3
+f19|複眼頭部|3|2|5|50|eye2|#A7B3C8|0|0|4
+f20|無頭型ユニット|2|1|2|30|rect|#7E889A|0|0|0`,
+arm: `a01|標準腕|1|3|4|40|cap|#8A94A6|0|0|0
+a02|軽量腕|1|3|2|25|cap|#B8C4D6|0|0|0
+a03|重装甲腕|2|3|10|110|rect|#5B6472|0|0|0
+a04|長腕|1|5|5|45|cap|#8A94A6|0|0|0
+a05|短腕|1|2|2|30|cap|#9AA6B8|0|0|0
+a06|伸縮腕|1|4|5|40|piston|#7C8798|0|0|1
+a07|多関節腕|1|4|6|45|seg|#8E99AB|0|0|1
+a08|工具腕|1|4|6|55|seg|#F97316|0|0|1
+a09|クレーン腕|2|6|12|90|crane|#FACC15|0|0|2
+a10|双腕ユニット|4|3|9|80|seg2|#8A94A6|0|0|1
+a11|三本腕ユニット|5|3|13|110|seg3|#7C8798|0|0|2
+a12|多腕ユニット|6|3|18|140|seg3|#6F7A8C|0|0|3
+a13|標準手|1|1|1|15|round|#C0C8D6|0|0|0
+a14|指付き手|2|2|2|25|hand|#C0C8D6|0|0|1
+a15|クロー|2|2|3|40|claw|#9AA6B8|0|0|0
+a16|掴み手|2|1|2|30|claw|#8E99AB|0|0|1
+a17|マニピュレーター|2|2|4|35|hand|#7C8798|0|0|2
+a18|ドリルハンド|1|2|4|50|drill|#F97316|0|0|2
+a19|ハンマーハンド|2|2|9|100|hammer|#5B6472|0|0|0
+a20|シールドハンド|2|2|6|140|shield|#38BDF8|0|0|0`,
+leg: `l01|二足歩行脚|2|4|10|90|leg|#8A94A6|0|0|2
+l02|四足歩行脚|4|3|16|120|leg4|#7C8798|0|0|3
+l03|六足歩行脚|6|3|22|150|leg6|#6F7A8C|0|0|4
+l04|多脚ユニット|6|3|26|170|leg6|#5B6472|0|0|5
+l05|逆関節脚|2|4|9|80|leg|#9AA6B8|0|0|2
+l06|軽量脚|1|4|5|50|leg|#B8C4D6|0|0|1
+l07|重装甲脚|3|4|24|240|leg|#5B6472|0|0|3
+l08|伸縮脚|1|4|7|60|piston|#8E99AB|0|0|2
+l09|車輪|2|2|4|50|wheel|#1F2937|0|0|2
+l10|大型車輪|4|4|12|120|wheel|#1F2937|0|0|4
+l11|小型車輪|1|1|1|25|wheel|#374151|0|0|1
+l12|全方向車輪|2|2|5|55|wheel2|#4B5563|0|0|3
+l13|キャタピラ|5|2|14|150|tread|#374151|0|0|4
+l14|ホバー装置|3|1|7|55|hover|#38BDF8|0|0|8
+l15|ジェット推進装置|2|3|8|60|jet|#F97316|0|0|12
+l16|プロペラ|4|1|3|30|prop|#C0C8D6|0|0|5
+l17|飛行翼|5|2|6|50|wing|#B8C4D6|0|0|0
+l18|スプリング足|1|3|3|45|spring|#FACC15|0|0|0
+l19|吸着足|2|1|3|40|cup|#34D399|0|0|2
+l20|磁力足|2|1|4|50|magnet|#E5484D|0|0|3
+l21|水中推進器|2|2|6|70|prop|#38BDF8|0|0|6`,
+joint: `j01|固定ジョイント|1|1|1|60|rect|#6B7587|0|0|0
+j02|回転ジョイント|1|1|2|60|joint|#8A94A6|0|0|1
+j03|全方向ジョイント|1|1|2|55|ball|#9AA6B8|0|0|1
+j04|ヒンジ|1|1|1|50|hinge|#7C8798|0|0|0
+j05|ボールジョイント|1|1|2|55|ball|#B8C4D6|0|0|0
+j06|スライドレール|1|4|3|50|rail|#6F7A8C|0|0|0
+j07|ピストン|1|3|3|55|piston|#8E99AB|0|0|1
+j08|伸縮シャフト|1|4|3|50|piston|#97A2B5|0|0|1
+j09|ギア接続|2|2|3|60|gear|#FACC15|0|0|1
+j10|バネ接続|1|2|1|35|spring|#F97316|0|0|0
+j11|ロックジョイント|1|1|2|80|lock|#E5484D|0|0|0
+j12|磁気接続|1|1|2|40|magnet|#C084FC|0|0|1
+j13|着脱ジョイント|1|1|1|35|hinge|#34D399|0|0|0
+j14|多方向接続器|2|2|3|70|cross|#8A94A6|0|0|0
+j15|分岐接続器|3|1|2|50|cross|#7C8798|0|0|0
+j16|角度変換器|2|2|3|60|corner|#97A2B5|0|0|0
+j17|回転軸|1|3|2|45|axle|#B8C4D6|0|0|0
+j18|ベアリング|1|1|1|40|bearing|#C0C8D6|0|0|0
+j19|ショックアブソーバー|1|3|3|55|shock|#FACC15|0|0|0`,
+power: `p01|小型モーター|1|1|2|30|motor|#6366F1|0|0|3
+p02|標準モーター|2|1|4|45|motor|#6366F1|0|0|6
+p03|高出力モーター|2|2|8|70|motor|#E5484D|0|0|14
+p04|サーボモーター|1|1|3|40|motor|#38BDF8|0|0|5
+p05|ギアボックス|2|2|7|80|gear|#FACC15|0|0|2
+p06|バッテリー|2|1|4|35|battery|#34D399|0|120|0
+p07|大容量バッテリー|3|2|10|60|battery|#34D399|0|400|0
+p08|発電機|2|2|9|65|gen|#F97316|10|0|0
+p09|動力炉|3|3|20|120|core|#38BDF8|40|0|0
+p10|配電ユニット|2|1|2|35|chip|#6B7587|0|0|1
+p11|電線|3|1|1|10|wire|#F97316|0|0|0
+p12|電源スイッチ|1|1|1|20|switch|#E5484D|0|0|0
+p13|ヒューズ|1|1|1|10|fuse|#FACC15|0|0|0
+p14|冷却装置|2|2|5|45|fan|#38BDF8|0|0|3
+p15|エネルギー変換装置|2|2|6|55|core|#C084FC|6|0|2
+p16|コンデンサー|1|2|2|25|cap2|#6366F1|0|60|0`,
+weapon: `w01|剣|1|4|3|60|blade|#C0C8D6|0|0|0
+w02|斧|2|4|6|80|axe|#9AA6B8|0|0|0
+w03|槍|1|6|4|60|spear|#C0C8D6|0|0|0
+w04|ハンマー|2|4|9|100|hammer|#5B6472|0|0|0
+w05|ドリル|1|3|5|70|drill|#F97316|0|0|4
+w06|チェーンソー|1|4|6|70|saw|#E5484D|0|0|6
+w07|クロー|2|2|4|60|claw|#9AA6B8|0|0|0
+w08|シールド|2|3|7|220|shield|#38BDF8|0|0|0
+w09|弾丸砲|1|3|8|60|barrel|#374151|0|0|5
+w10|光線砲|1|3|6|50|beam|#38BDF8|0|0|10
+w11|ミサイル発射器|2|3|10|70|missile|#E5484D|0|0|4
+w12|ネット発射器|2|2|5|45|net|#34D399|0|0|3
+w13|磁力装置|2|2|6|60|magnet|#C084FC|0|0|9
+w14|近接攻撃ユニット|2|2|7|80|saw|#F97316|0|0|5
+w15|遠距離攻撃ユニット|2|3|9|65|barrel|#6366F1|0|0|8
+w16|防御フィールド発生器|2|2|6|55|field|#38BDF8|0|0|12`,
+sensor: `s01|カメラ|1|1|1|20|eye|#374151|0|0|2
+s02|距離センサー|1|1|1|20|sonar|#38BDF8|0|0|1
+s03|接触センサー|1|1|1|25|touch|#F97316|0|0|0
+s04|地面検知センサー|1|1|1|20|sonar|#34D399|0|0|1
+s05|温度センサー|1|1|1|15|therm|#E5484D|0|0|1
+s06|速度センサー|1|1|1|15|sonar|#FACC15|0|0|1
+s07|傾きセンサー|1|1|1|15|tilt|#6366F1|0|0|1
+s08|光センサー|1|1|1|15|light|#FACC15|0|0|1
+s09|音センサー|1|1|1|15|sound|#C084FC|0|0|1
+s10|ターゲット追跡装置|2|2|4|45|target|#E5484D|0|0|5
+s11|CPU|2|2|3|40|chip|#34D399|0|0|4
+s12|操縦席|3|3|9|110|cockpit|#38BDF8|0|0|2
+s13|リモコン受信機|1|2|2|25|antenna|#C084FC|0|0|1
+s14|自動操縦ユニット|2|2|4|45|chip|#6366F1|0|0|6
+s15|制御基板|2|1|2|25|chip|#34D399|0|0|2`,
+armor: `r01|鉄板|2|2|6|90|rect|#8A94A6|0|0|0
+r02|鋼板|2|2|8|150|rect|#5B6472|0|0|0
+r03|軽量合金|2|2|3|70|rect|#C0C8D6|0|0|0
+r04|重装甲板|3|3|22|320|rect|#374151|0|0|0
+r05|セラミック装甲|2|2|5|130|rect|#F3EDE0|0|0|0
+r06|ゴム装甲|2|2|3|60|rect|#1F2937|0|0|0
+r07|透明パネル|2|2|2|25|glass|#BFE9FF|0|0|0
+r08|ガラス|2|2|3|30|glass|#9ADCF5|0|0|0
+r09|窓|1|1|1|20|window|#38BDF8|0|0|0
+r10|カバー|3|2|3|50|cover|#97A2B5|0|0|0
+r11|アンテナ|1|3|1|10|antenna|#C0C8D6|0|0|0
+r12|角|1|2|1|20|horn|#FACC15|0|0|0
+r13|羽|2|3|1|15|feather|#F472B6|0|0|0
+r14|背部ユニット|3|3|8|80|pack|#6F7A8C|0|0|0
+r15|ライト|1|1|1|10|light|#FACC15|0|0|1
+r16|発光パネル|2|2|1|10|glow|#34D399|0|0|1
+r17|警告灯|1|1|1|10|beacon|#E5484D|0|0|1
+r18|ステッカー|1|1|0|5|sticker|#F472B6|0|0|0
+r19|文字|1|1|0|5|text|#FFFFFF|0|0|0
+r20|数字|1|1|0|5|text|#FACC15|0|0|0
+r21|模様|2|2|0|5|stripe|#38BDF8|0|0|0
+r22|迷彩|2|2|0|5|hatch|#4D7C0F|0|0|0
+r23|傷|2|1|0|5|scratch|#1F2937|0|0|0
+r24|サビ|2|2|0|5|rust|#A16207|0|0|0
+r25|汚れ|2|2|0|5|dirt|#57534E|0|0|0`,
+block: `b01|標準ブロック|1|1|2|40|block|#8A94A6|0|0|0
+b02|軽量ブロック|1|1|1|20|block|#C0C8D6|0|0|0
+b03|重量ブロック|1|1|6|90|block|#4B5563|0|0|0
+b04|装甲ブロック|1|1|5|130|plate|#5B6472|0|0|0
+b05|ガラスブロック|1|1|1|15|glass|#9ADCF5|0|0|0
+b06|発光ブロック|1|1|1|20|glow|#FACC15|0|0|1
+b07|ゴムブロック|1|1|1|30|block|#1F2937|0|0|0
+b08|バネブロック|1|1|1|25|spring|#F97316|0|0|0
+b09|接続ブロック|1|1|1|40|joint|#6366F1|0|0|0
+b10|回路ブロック|1|1|1|20|chip|#34D399|0|0|1
+b11|装飾ブロック|1|1|1|10|stripe|#F472B6|0|0|0
+b12|金属ブロック|1|1|3|70|plate|#9AA6B8|0|0|0
+b13|木材ブロック|1|1|1|25|wood|#A16207|0|0|0
+b14|石材ブロック|1|1|4|60|stone|#78716C|0|0|0
+b15|透明ブロック|1|1|1|10|glass|#E0F2FE|0|0|0
+b16|中空ブロック|1|1|1|15|frame|#8A94A6|0|0|0`
+};
+const WKF_PARTS = {};
+const WKF_PART_LIST = [];
+WKF_CATS.forEach(([ck]) => {
+  WKF_RAW[ck].split('\n').forEach(row => {
+    const a = row.split('|');
+    const d = { id: a[0], name: a[1], cat: ck, w: +a[2], h: +a[3], mass: +a[4], hp: +a[5], sh: a[6], color: a[7], gen: +a[8], cap: +a[9], use: +a[10] };
+    d.layer = WKF_CAT_LAYER[ck];
+    if (ck === 'armor') { if (/light|glow|beacon/.test(d.sh)) d.layer = 8; else if (/antenna|horn|feather|sticker|text|stripe|hatch|scratch|rust|dirt|pack|cover/.test(d.sh)) d.layer = 7; else if (/glass|window/.test(d.sh)) d.layer = 5; }
+    if (ck === 'block') { if (d.sh === 'glass') d.layer = 5; else if (d.sh === 'glow') d.layer = 8; else if (d.sh === 'chip') d.layer = 2; else if (d.sh === 'stripe') d.layer = 7; else if (d.sh === 'plate') d.layer = 5; }
+    if (d.sh === 'text') d.ic = d.id === 'r19' ? 'A' : '7';
+    WKF_PARTS[d.id] = d; WKF_PART_LIST.push(d);
+  });
+});
+
+// ---------- 色の補助 ----------
+function wkfShade(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  let r = n >> 16 & 255, g = n >> 8 & 255, b = n & 255;
+  if (f >= 0) { r += (255 - r) * f; g += (255 - g) * f; b += (255 - b) * f; } else { r *= 1 + f; g *= 1 + f; b *= 1 + f; }
+  return '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+}
+const wkfShadeCache = {};
+function wkfShadeC(hex, f) { const k = hex + f; return wkfShadeCache[k] || (wkfShadeCache[k] = wkfShade(hex, f)); }
+
+// ---------- パーツの描画（2D） ----------
+function wkfPoly(c, pts) { c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath(); }
+function wkfRR(c, x, y, w, h, r) {
+  r = Math.max(0, Math.min(r, w / 2, h / 2));
+  c.beginPath(); c.moveTo(x + r, y); c.lineTo(x + w - r, y); c.quadraticCurveTo(x + w, y, x + w, y + r); c.lineTo(x + w, y + h - r);
+  c.quadraticCurveTo(x + w, y + h, x + w - r, y + h); c.lineTo(x + r, y + h); c.quadraticCurveTo(x, y + h, x, y + h - r);
+  c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y); c.closePath();
+}
+function wkfShape(c, sh, W, H, col, p) {
+  const dk = '#1E1E24', lt = wkfShadeC(col, 0.45), x = -W / 2, y = -H / 2, m = Math.min(W, H);
+  const lw = Math.max(1.5, Math.min(3, m * 0.09));
+  c.lineWidth = lw; c.strokeStyle = dk; c.fillStyle = col;
+  const body = (r) => { wkfRR(c, x + lw / 2, y + lw / 2, W - lw, H - lw, r); c.fill(); c.stroke(); };
+  const rivets = () => { if (m < 18) return; c.fillStyle = dk; const r = Math.max(1, m * 0.05); [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(q => { c.beginPath(); c.arc(q[0] * (W / 2 - m * 0.14), q[1] * (H / 2 - m * 0.14), r, 0, 7); c.fill(); }); };
+  const circ = (cx, cy, r, fill, stroke) => { c.beginPath(); c.arc(cx, cy, Math.max(0.5, r), 0, 7); if (fill) { c.fillStyle = fill; c.fill(); } if (stroke) { c.strokeStyle = stroke; c.stroke(); } };
+  const long = W >= H;
+  switch (sh) {
+    case 'circ': case 'round': c.beginPath(); c.ellipse(0, 0, W / 2 - lw / 2, H / 2 - lw / 2, 0, 0, 7); c.fill(); c.stroke();
+      c.strokeStyle = lt; c.beginPath(); c.arc(-W * 0.12, -H * 0.12, m * 0.28, Math.PI, Math.PI * 1.6); c.stroke(); break;
+    case 'cap': body(m / 2); break;
+    case 'hex': { const pts = []; for (let i = 0; i < 6; i++) pts.push([Math.cos(i * Math.PI / 3) * (W / 2 - lw), Math.sin(i * Math.PI / 3) * (H / 2 - lw)]); wkfPoly(c, pts); c.fill(); c.stroke(); break; }
+    case 'frame': case 'truss': body(m * 0.08); c.fillStyle = 'rgba(8,12,18,0.55)'; wkfRR(c, x + m * 0.22, y + m * 0.22, W - m * 0.44, H - m * 0.44, m * 0.05); c.fill();
+      if (sh === 'truss') { c.strokeStyle = col; c.beginPath(); c.moveTo(x + m * 0.22, y + m * 0.22); c.lineTo(-x - m * 0.22, -y - m * 0.22); c.moveTo(-x - m * 0.22, y + m * 0.22); c.lineTo(x + m * 0.22, -y - m * 0.22); c.stroke(); } break;
+    case 'dome': c.beginPath(); c.arc(0, H / 2 - lw, Math.min(W / 2, H) - lw, Math.PI, 0); c.closePath(); c.fill(); c.stroke(); circ(0, H * 0.05, m * 0.14, '#38BDF8'); break;
+    case 'eye': body(m * 0.2); circ(0, 0, m * 0.28, '#F8FAFC', dk); circ(0, 0, m * 0.14, '#0EA5E9'); break;
+    case 'eye2': body(m * 0.2); [-0.25, 0.25].forEach(k => { circ(W * k, 0, m * 0.2, '#F8FAFC', dk); circ(W * k, 0, m * 0.1, '#0EA5E9'); }); break;
+    case 'seg': case 'seg2': case 'seg3': { const n = sh === 'seg' ? 1 : sh === 'seg2' ? 2 : 3, ww = W / n;
+      for (let i = 0; i < n; i++) { c.save(); c.translate(x + ww * (i + 0.5), 0); c.fillStyle = col; c.strokeStyle = dk; const w2 = Math.min(ww * 0.5, H * 0.3, 14 + ww * 0.1); wkfRR(c, -w2 / 2, y + lw, w2, H - lw * 2, w2 / 2); c.fill(); c.stroke();
+        [-0.18, 0.18].forEach(k => circ(0, H * k, w2 * 0.28, lt, dk)); c.restore(); } break; }
+    case 'crane': body(m * 0.1); c.strokeStyle = dk; c.beginPath(); c.moveTo(0, y + lw * 2); c.lineTo(W * 0.3, -y - lw * 2); c.stroke(); circ(0, y + m * 0.2, m * 0.18, lt, dk); circ(W * 0.3, -y - m * 0.15, m * 0.14, '#F97316', dk); break;
+    case 'hand': body(m * 0.2); c.strokeStyle = dk; for (let i = -1; i <= 1; i++) { c.beginPath(); c.moveTo(i * W * 0.22, H * 0.05); c.lineTo(i * W * 0.22, -H * 0.4); c.stroke(); } break;
+    case 'claw': c.strokeStyle = col; c.lineWidth = Math.max(2, m * 0.16); c.lineCap = 'round'; for (let i = -1; i <= 1; i++) { c.beginPath(); c.moveTo(i * W * 0.28, y + lw); c.quadraticCurveTo(i * W * 0.35, 0, i * W * 0.12, -y - lw); c.stroke(); } c.lineCap = 'butt'; break;
+    case 'drill': wkfPoly(c, [[x + W * 0.12, y + lw], [-x - W * 0.12, y + lw], [0, -y - lw]]); c.fill(); c.stroke(); c.strokeStyle = dk; for (let i = 1; i < 4; i++) { const yy = y + H * i / 4; c.beginPath(); c.moveTo(-W * 0.3 * (1 - i / 4), yy); c.lineTo(W * 0.3 * (1 - i / 4), yy + H * 0.08); c.stroke(); } break;
+    case 'hammer': c.fillStyle = col; c.strokeStyle = dk; wkfRR(c, -W * 0.08, y + H * 0.3, W * 0.16, H * 0.7, 2); c.fill(); c.stroke(); body(m * 0.1); c.clearRect(0, 0, 0, 0);
+      c.fillStyle = col; wkfRR(c, x + lw, y + lw, W - lw * 2, H * 0.42, m * 0.1); c.fill(); c.stroke(); break;
+    case 'shield': wkfPoly(c, [[x + lw, y + lw], [-x - lw, y + lw], [-x - lw, 0], [0, -y - lw], [x + lw, 0]]); c.fill(); c.stroke(); c.strokeStyle = lt; c.beginPath(); c.moveTo(0, y + H * 0.15); c.lineTo(0, -y - H * 0.2); c.stroke(); break;
+    case 'leg': case 'leg4': case 'leg6': { const n = sh === 'leg' ? 1 : sh === 'leg4' ? 2 : 3; c.strokeStyle = dk; c.fillStyle = col;
+      const k = sh === 'leg' ? 2 : n * 2; for (let i = 0; i < k; i++) { const lx = x + W * (i + 0.5) / k, w2 = Math.min(W / k * 0.6, m * 0.4); wkfRR(c, lx - w2 / 2, y + lw, w2, H * 0.55, w2 / 2); c.fill(); c.stroke(); wkfRR(c, lx - w2 / 2 + (i % 2 ? 2 : -2), y + H * 0.5, w2, H * 0.48, w2 / 2); c.fill(); c.stroke(); } break; }
+    case 'wheel': case 'wheel2': circ(0, 0, m / 2 - lw, '#1F2937', '#0B0F14'); circ(0, 0, m * 0.3, col, dk); c.strokeStyle = dk; for (let i = 0; i < 4; i++) { const a = i * Math.PI / 4 + (sh === 'wheel2' ? 0.4 : 0); c.beginPath(); c.moveTo(Math.cos(a) * m * 0.3, Math.sin(a) * m * 0.3); c.lineTo(-Math.cos(a) * m * 0.3, -Math.sin(a) * m * 0.3); c.stroke(); } circ(0, 0, m * 0.08, dk); break;
+    case 'tread': c.fillStyle = '#1F2937'; c.strokeStyle = '#0B0F14'; wkfRR(c, x + lw, y + lw, W - lw * 2, H - lw * 2, H / 2); c.fill(); c.stroke(); c.strokeStyle = col; c.lineWidth = Math.max(1, m * 0.08);
+      for (let i = 0; i < 9; i++) { const tx = x + W * (i + 0.5) / 9; c.beginPath(); c.moveTo(tx, y + H * 0.2); c.lineTo(tx, -y - H * 0.2); c.stroke(); } break;
+    case 'hover': body(m * 0.3); c.fillStyle = 'rgba(56,189,248,0.55)'; wkfRR(c, x + W * 0.1, H * 0.15, W * 0.8, H * 0.35, 3); c.fill(); break;
+    case 'jet': wkfPoly(c, [[x + W * 0.2, y + lw], [-x - W * 0.2, y + lw], [-x - lw, -y - H * 0.2], [x + lw, -y - H * 0.2]]); c.fill(); c.stroke(); c.fillStyle = '#F97316'; wkfPoly(c, [[-W * 0.25, -y - H * 0.2], [W * 0.25, -y - H * 0.2], [0, -y]]); c.fill(); break;
+    case 'prop': c.fillStyle = col; c.strokeStyle = dk; c.beginPath(); c.ellipse(0, 0, W / 2 - lw, Math.max(lw * 2, H * 0.2), 0, 0, 7); c.fill(); c.stroke(); circ(0, 0, Math.max(2, m * 0.12), dk); break;
+    case 'wing': wkfPoly(c, long ? [[x + lw, -y - lw], [x + W * 0.35, y + lw], [-x - lw, y + H * 0.3], [-x - W * 0.2, -y - lw]] : [[x + lw, y + lw], [-x - lw, y + H * 0.3], [0, -y - lw]]); c.fill(); c.stroke(); break;
+    case 'spring': c.strokeStyle = col; c.lineWidth = Math.max(2, m * 0.1); c.beginPath(); { const n = 7; for (let i = 0; i <= n; i++) { const t = i / n; const px = long ? x + W * t : (i % 2 ? W * 0.3 : -W * 0.3), py = long ? (i % 2 ? H * 0.3 : -H * 0.3) : y + H * t; i ? c.lineTo(px, py) : c.moveTo(px, py); } } c.stroke(); break;
+    case 'cup': c.beginPath(); c.arc(0, y + H * 0.2, W / 2 - lw, 0, Math.PI); c.closePath(); c.fill(); c.stroke(); wkfRR(c, -W * 0.08, y + lw, W * 0.16, H * 0.3, 1); c.fill(); break;
+    case 'magnet': c.lineWidth = Math.max(3, m * 0.28); c.strokeStyle = col; c.beginPath(); c.arc(0, 0, m * 0.28, Math.PI, 0); c.lineTo(m * 0.28, m * 0.3); c.moveTo(-m * 0.28, 0); c.lineTo(-m * 0.28, m * 0.3); c.stroke(); c.strokeStyle = '#F8FAFC'; c.lineWidth = Math.max(2, m * 0.1); c.beginPath(); c.moveTo(-m * 0.28, m * 0.3); c.lineTo(-m * 0.28, m * 0.42); c.moveTo(m * 0.28, m * 0.3); c.lineTo(m * 0.28, m * 0.42); c.stroke(); break;
+    case 'joint': body(m * 0.3); circ(0, 0, m * 0.25, lt, dk); circ(0, 0, m * 0.08, dk); break;
+    case 'ball': circ(0, 0, m / 2 - lw, col, dk); circ(-m * 0.12, -m * 0.12, m * 0.12, lt); break;
+    case 'hinge': body(m * 0.1); c.strokeStyle = dk; c.beginPath(); c.moveTo(0, y + lw); c.lineTo(0, -y - lw); c.stroke(); circ(0, 0, m * 0.12, lt, dk); break;
+    case 'rail': body(m * 0.2); c.strokeStyle = dk; c.beginPath(); c.moveTo(0, y + H * 0.1); c.lineTo(0, -y - H * 0.1); c.stroke(); c.fillStyle = lt; wkfRR(c, -W * 0.3, -H * 0.1, W * 0.6, H * 0.2, 2); c.fill(); break;
+    case 'piston': body(m * 0.15); c.fillStyle = '#E2E8F0'; if (long) wkfRR(c, 0, -H * 0.12, W * 0.5, H * 0.24, 2); else wkfRR(c, -W * 0.12, 0, W * 0.24, H * 0.5, 2); c.fill(); break;
+    case 'gear': case 'saw': { const n = sh === 'saw' ? 14 : 10, ro = m / 2 - lw, ri = ro * (sh === 'saw' ? 0.7 : 0.78); c.beginPath();
+      for (let i = 0; i < n * 2; i++) { const a = i * Math.PI / n, r = i % 2 ? ri : ro; i ? c.lineTo(Math.cos(a) * r, Math.sin(a) * r) : c.moveTo(Math.cos(a) * r, Math.sin(a) * r); } c.closePath(); c.fill(); c.stroke(); circ(0, 0, ri * 0.35, '#0B0F14'); break; }
+    case 'lock': body(m * 0.15); c.fillStyle = dk; wkfRR(c, -m * 0.2, -m * 0.05, m * 0.4, m * 0.3, 2); c.fill(); c.strokeStyle = dk; c.beginPath(); c.arc(0, -m * 0.05, m * 0.14, Math.PI, 0); c.stroke(); break;
+    case 'cross': c.fillStyle = col; c.strokeStyle = dk; c.beginPath(); { const a = W * 0.18, b = H * 0.18, hx = W / 2 - lw, hy = H / 2 - lw; c.moveTo(-a, -hy); c.lineTo(a, -hy); c.lineTo(a, -b); c.lineTo(hx, -b); c.lineTo(hx, b); c.lineTo(a, b); c.lineTo(a, hy); c.lineTo(-a, hy); c.lineTo(-a, b); c.lineTo(-hx, b); c.lineTo(-hx, -b); c.lineTo(-a, -b); c.closePath(); } c.fill(); c.stroke(); break;
+    case 'corner': wkfPoly(c, [[x + lw, y + lw], [x + W * 0.45, y + lw], [x + W * 0.45, -y - H * 0.45], [-x - lw, -y - H * 0.45], [-x - lw, -y - lw], [x + lw, -y - lw]]); c.fill(); c.stroke(); break;
+    case 'axle': c.fillStyle = col; c.strokeStyle = dk; wkfRR(c, -W * 0.14, y + lw, W * 0.28, H - lw * 2, 2); c.fill(); c.stroke(); circ(0, y + H * 0.15, m * 0.2, lt, dk); circ(0, -y - H * 0.15, m * 0.2, lt, dk); break;
+    case 'bearing': circ(0, 0, m / 2 - lw, col, dk); circ(0, 0, m * 0.28, '#0B0F14', dk); circ(0, 0, m * 0.14, lt); break;
+    case 'shock': body(m * 0.15); c.strokeStyle = dk; c.beginPath(); for (let i = 0; i <= 6; i++) { const yy = y + H * (0.15 + 0.7 * i / 6); c.lineTo(i % 2 ? W * 0.28 : -W * 0.28, yy); } c.stroke(); break;
+    case 'motor': body(m * 0.15); circ(0, 0, m * 0.28, dk, lt); circ(0, 0, m * 0.1, lt); break;
+    case 'battery': body(m * 0.12); c.fillStyle = dk; wkfRR(c, long ? -x - lw * 2 : -W * 0.15, long ? -H * 0.15 : y - lw, long ? lw * 3 : W * 0.3, long ? H * 0.3 : lw * 3, 1); c.fill();
+      c.fillStyle = '#ECFDF5'; for (let i = 0; i < 3; i++) { if (long) c.fillRect(x + W * (0.12 + i * 0.27), y + H * 0.25, W * 0.2, H * 0.5); else c.fillRect(x + W * 0.25, y + H * (0.12 + i * 0.27), W * 0.5, H * 0.2); } break;
+    case 'gen': body(m * 0.15); circ(0, 0, m * 0.3, dk, lt); c.strokeStyle = '#FACC15'; c.lineWidth = Math.max(2, m * 0.08); c.beginPath(); c.moveTo(m * 0.05, -m * 0.2); c.lineTo(-m * 0.08, 0); c.lineTo(m * 0.08, 0); c.lineTo(-m * 0.05, m * 0.2); c.stroke(); break;
+    case 'core': circ(0, 0, m / 2 - lw, dk, col); circ(0, 0, m * 0.32, col); circ(0, 0, m * 0.16, '#F8FAFC'); break;
+    case 'chip': body(m * 0.1); c.fillStyle = dk; wkfRR(c, x + W * 0.25, y + H * 0.25, W * 0.5, H * 0.5, 2); c.fill(); c.strokeStyle = lt; c.lineWidth = 1; for (let i = 0; i < 4; i++) { const t = (i + 0.5) / 4; c.beginPath(); c.moveTo(x + W * t, y + lw); c.lineTo(x + W * t, y + H * 0.25); c.moveTo(x + W * t, -y - lw); c.lineTo(x + W * t, -y - H * 0.25); c.stroke(); } break;
+    case 'wire': c.strokeStyle = col; c.lineWidth = Math.max(2, m * 0.2); c.lineCap = 'round'; c.beginPath(); c.moveTo(x + m * 0.2, 0); c.bezierCurveTo(x + W * 0.35, -H * 0.4, x + W * 0.65, H * 0.4, -x - m * 0.2, 0); c.stroke(); c.lineCap = 'butt'; break;
+    case 'switch': body(m * 0.2); c.fillStyle = '#0B0F14'; wkfRR(c, -m * 0.14, -m * 0.28, m * 0.28, m * 0.56, 2); c.fill(); c.fillStyle = '#E5484D'; wkfRR(c, -m * 0.14, -m * 0.28, m * 0.28, m * 0.28, 2); c.fill(); break;
+    case 'fuse': c.fillStyle = '#F8FAFC'; c.strokeStyle = dk; wkfRR(c, -W * 0.2, y + lw, W * 0.4, H - lw * 2, 3); c.fill(); c.stroke(); c.strokeStyle = col; c.beginPath(); c.moveTo(0, y + H * 0.15); c.lineTo(0, -y - H * 0.15); c.stroke(); break;
+    case 'fan': circ(0, 0, m / 2 - lw, '#0B0F14', col); c.fillStyle = col; for (let i = 0; i < 4; i++) { c.save(); c.rotate(i * Math.PI / 2); c.beginPath(); c.ellipse(m * 0.18, 0, m * 0.18, m * 0.08, 0, 0, 7); c.fill(); c.restore(); } break;
+    case 'cap2': body(m * 0.3); c.fillStyle = dk; c.fillRect(x + W * 0.15, -H * 0.08, W * 0.7, H * 0.16); break;
+    case 'blade': wkfPoly(c, [[0, y + lw], [W * 0.38, y + H * 0.2], [W * 0.3, -y - H * 0.25], [-W * 0.3, -y - H * 0.25], [-W * 0.38, y + H * 0.2]]); c.fill(); c.stroke(); c.fillStyle = '#A16207'; wkfRR(c, -W * 0.5 + lw, -y - H * 0.25, W - lw * 2, H * 0.08, 1); c.fill(); wkfRR(c, -W * 0.12, -y - H * 0.18, W * 0.24, H * 0.18, 1); c.fill(); break;
+    case 'axe': c.fillStyle = '#A16207'; wkfRR(c, -W * 0.06, y + lw, W * 0.12, H - lw * 2, 1); c.fill(); wkfPoly(c, [[W * 0.04, y + lw], [-x - lw, y + H * 0.1], [-x - lw, y + H * 0.5], [W * 0.04, y + H * 0.38]]); c.fillStyle = col; c.fill(); c.stroke(); break;
+    case 'spear': c.fillStyle = '#A16207'; wkfRR(c, -W * 0.08, y + H * 0.2, W * 0.16, H * 0.8 - lw, 1); c.fill(); wkfPoly(c, [[0, y + lw], [W * 0.3, y + H * 0.25], [-W * 0.3, y + H * 0.25]]); c.fillStyle = col; c.fill(); c.stroke(); break;
+    case 'barrel': c.fillStyle = col; c.strokeStyle = dk; wkfRR(c, -W * 0.25, y + lw, W * 0.5, H - lw * 2, 2); c.fill(); c.stroke(); c.fillStyle = '#0B0F14'; wkfRR(c, -W * 0.35, y + lw, W * 0.7, H * 0.15, 2); c.fill(); break;
+    case 'beam': body(m * 0.2); c.fillStyle = '#E0F2FE'; wkfRR(c, -W * 0.12, y + lw, W * 0.24, H * 0.4, 3); c.fill(); circ(0, -y - H * 0.25, m * 0.14, '#38BDF8'); break;
+    case 'missile': body(m * 0.1); c.fillStyle = '#F8FAFC'; for (let i = 0; i < 2; i++) { wkfPoly(c, [[(i ? 1 : -1) * W * 0.24, y + H * 0.1], [(i ? 1 : -1) * W * 0.36, y + H * 0.35], [(i ? 1 : -1) * W * 0.12, y + H * 0.35]]); c.fill(); } break;
+    case 'net': body(m * 0.2); c.strokeStyle = lt; c.lineWidth = 1; for (let i = -1; i <= 1; i++) { c.beginPath(); c.moveTo(i * W * 0.25, y + H * 0.2); c.lineTo(i * W * 0.25, -y - H * 0.2); c.moveTo(x + W * 0.2, i * H * 0.25); c.lineTo(-x - W * 0.2, i * H * 0.25); c.stroke(); } break;
+    case 'field': circ(0, 0, m / 2 - lw, 'rgba(56,189,248,0.25)', col); circ(0, 0, m * 0.18, col); break;
+    case 'sonar': body(m * 0.25); c.strokeStyle = lt; for (let i = 1; i <= 2; i++) { c.beginPath(); c.arc(0, m * 0.2, m * 0.16 * i, Math.PI * 1.2, Math.PI * 1.8); c.stroke(); } break;
+    case 'touch': body(m * 0.25); circ(0, 0, m * 0.22, lt, dk); break;
+    case 'therm': body(m * 0.2); c.fillStyle = '#F8FAFC'; wkfRR(c, -m * 0.08, -m * 0.32, m * 0.16, m * 0.5, 3); c.fill(); circ(0, m * 0.22, m * 0.14, col); break;
+    case 'tilt': body(m * 0.2); c.strokeStyle = lt; c.beginPath(); c.moveTo(-m * 0.3, m * 0.1); c.lineTo(m * 0.3, -m * 0.1); c.stroke(); circ(0, 0, m * 0.08, lt); break;
+    case 'light': circ(0, 0, m * 0.22, '#FDE68A', dk); c.strokeStyle = '#FDE68A'; for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; c.beginPath(); c.moveTo(Math.cos(a) * m * 0.3, Math.sin(a) * m * 0.3); c.lineTo(Math.cos(a) * m * 0.46, Math.sin(a) * m * 0.46); c.stroke(); } break;
+    case 'sound': body(m * 0.25); c.strokeStyle = lt; for (let i = 1; i <= 3; i++) { c.beginPath(); c.arc(-m * 0.15, 0, m * 0.1 * i, -0.8, 0.8); c.stroke(); } break;
+    case 'target': circ(0, 0, m / 2 - lw, '#0B0F14', col); circ(0, 0, m * 0.3, null, col); circ(0, 0, m * 0.12, col); c.strokeStyle = col; c.beginPath(); c.moveTo(-m * 0.45, 0); c.lineTo(m * 0.45, 0); c.moveTo(0, -m * 0.45); c.lineTo(0, m * 0.45); c.stroke(); break;
+    case 'cockpit': body(m * 0.3); c.fillStyle = 'rgba(186,230,253,0.85)'; wkfRR(c, x + W * 0.2, y + H * 0.2, W * 0.6, H * 0.45, m * 0.15); c.fill(); circ(0, H * 0.25, m * 0.08, lt); break;
+    case 'antenna': c.strokeStyle = col; c.lineWidth = Math.max(1.5, m * 0.08); c.beginPath(); c.moveTo(0, -y); c.lineTo(0, y + m * 0.2); c.stroke(); circ(0, y + m * 0.15, Math.max(2, m * 0.14), '#E5484D'); break;
+    case 'glass': c.fillStyle = col; c.globalAlpha *= 0.45; wkfRR(c, x + lw, y + lw, W - lw * 2, H - lw * 2, m * 0.08); c.fill(); c.globalAlpha /= 0.45; c.strokeStyle = '#E0F2FE'; wkfRR(c, x + lw, y + lw, W - lw * 2, H - lw * 2, m * 0.08); c.stroke(); c.beginPath(); c.moveTo(x + W * 0.2, -y - H * 0.15); c.lineTo(x + W * 0.5, y + H * 0.15); c.stroke(); break;
+    case 'window': body(m * 0.15); c.fillStyle = '#BAE6FD'; wkfRR(c, x + W * 0.2, y + H * 0.2, W * 0.6, H * 0.6, 2); c.fill(); break;
+    case 'cover': body(m * 0.4); c.strokeStyle = dk; c.beginPath(); c.moveTo(x + W * 0.1, 0); c.lineTo(-x - W * 0.1, 0); c.stroke(); break;
+    case 'horn': wkfPoly(c, [[x + W * 0.1, -y - lw], [-x - W * 0.1, -y - lw], [W * 0.2, y + lw]]); c.fill(); c.stroke(); break;
+    case 'feather': c.beginPath(); c.ellipse(0, 0, W * 0.3, H / 2 - lw, 0.4, 0, 7); c.fill(); c.stroke(); c.beginPath(); c.moveTo(-W * 0.15, H * 0.4); c.lineTo(W * 0.15, -H * 0.4); c.stroke(); break;
+    case 'pack': body(m * 0.15); c.fillStyle = dk; wkfRR(c, x + W * 0.2, y + H * 0.15, W * 0.25, H * 0.7, 2); c.fill(); wkfRR(c, W * 0.05, y + H * 0.15, W * 0.25, H * 0.7, 2); c.fill(); break;
+    case 'glow': { const g = c.createRadialGradient(0, 0, 0, 0, 0, m * 0.7); g.addColorStop(0, '#FFFFFF'); g.addColorStop(0.35, col); g.addColorStop(1, wkfShadeC(col, -0.6)); c.fillStyle = g; wkfRR(c, x + lw, y + lw, W - lw * 2, H - lw * 2, m * 0.12); c.fill(); c.stroke(); break; }
+    case 'beacon': c.fillStyle = dk; wkfRR(c, -W * 0.3, H * 0.15, W * 0.6, H * 0.25, 1); c.fill(); c.beginPath(); c.arc(0, H * 0.15, W * 0.28, Math.PI, 0); c.fillStyle = col; c.fill(); c.stroke(); break;
+    case 'sticker': wkfPoly(c, [[0, y + lw], [W * 0.2, -H * 0.15], [W / 2 - lw, -H * 0.15], [W * 0.28, H * 0.1], [W * 0.38, -y - lw], [0, H * 0.25], [-W * 0.38, -y - lw], [-W * 0.28, H * 0.1], [x + lw, -H * 0.15], [-W * 0.2, -H * 0.15]]); c.fill(); c.stroke(); break;
+    case 'text': c.fillStyle = col; c.font = '900 ' + Math.round(m * 0.85) + 'px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(p && p.tx ? p.tx : '?', 0, m * 0.04); break;
+    case 'stripe': body(m * 0.1); c.strokeStyle = wkfShadeC(col, 0.5); c.lineWidth = Math.max(1, m * 0.1); for (let i = -4; i <= 4; i++) { c.beginPath(); c.moveTo(x + W * 0.25 * i, y); c.lineTo(x + W * 0.25 * i + W * 0.5, -y); c.stroke(); } break;
+    case 'hatch': body(m * 0.1); c.fillStyle = '#365314'; for (let i = 0; i < 5; i++) { c.beginPath(); c.ellipse(x + W * ((i * 0.37 + 0.15) % 1), y + H * ((i * 0.53 + 0.2) % 1), W * 0.18, H * 0.12, i, 0, 7); c.fill(); } break;
+    case 'scratch': c.strokeStyle = col; c.lineWidth = Math.max(1, m * 0.08); for (let i = 0; i < 3; i++) { c.beginPath(); c.moveTo(x + W * 0.1 + i * W * 0.2, y + H * 0.15); c.lineTo(x + W * 0.35 + i * W * 0.2, -y - H * 0.15); c.stroke(); } break;
+    case 'rust': case 'dirt': c.fillStyle = col; c.globalAlpha *= 0.8; for (let i = 0; i < 6; i++) { c.beginPath(); c.arc(x + W * ((i * 0.31 + 0.12) % 1), y + H * ((i * 0.47 + 0.1) % 1), m * (0.1 + (i % 3) * 0.05), 0, 7); c.fill(); } c.globalAlpha /= 0.8; break;
+    case 'wood': body(m * 0.08); c.strokeStyle = dk; c.lineWidth = 1; c.beginPath(); c.moveTo(x + W * 0.15, y + H * 0.35); c.lineTo(-x - W * 0.15, y + H * 0.35); c.moveTo(x + W * 0.15, y + H * 0.65); c.lineTo(-x - W * 0.15, y + H * 0.65); c.stroke(); break;
+    case 'stone': body(m * 0.1); c.strokeStyle = dk; c.beginPath(); c.moveTo(x + W * 0.1, 0); c.lineTo(0, y + H * 0.15); c.lineTo(-x - W * 0.1, 0); c.stroke(); break;
+    case 'plate': body(m * 0.06); c.strokeStyle = lt; c.strokeRect(x + m * 0.2, y + m * 0.2, W - m * 0.4, H - m * 0.4); rivets(); break;
+    case 'block': body(m * 0.06); c.fillStyle = lt; c.globalAlpha *= 0.35; c.fillRect(x + lw, y + lw, W - lw * 2, m * 0.2); c.globalAlpha /= 0.35; break;
+    default: body(m * 0.1); rivets();
+  }
+}
+function wkfDrawPart(c, p, s, alpha) {
+  const d = WKF_PARTS[p.t]; if (!d) return;
+  c.save();
+  c.translate((p.x + p.w / 2) * s, (p.y + p.h / 2) * s);
+  if (p.r) c.rotate(p.r * Math.PI / 180);
+  if (p.f) c.scale(-1, 1);
+  c.globalAlpha = alpha == null ? 1 : alpha;
+  wkfShape(c, d.sh, p.w * s, p.h * s, p.c || d.color, p);
+  c.restore();
+}
+
+// ---------- データ ----------
+function wkfEff(p) { const sw = p.r === 90 || p.r === 270; const ew = sw ? p.h : p.w, eh = sw ? p.w : p.h, cx = p.x + p.w / 2, cy = p.y + p.h / 2; return { cx, cy, ew, eh, x0: cx - ew / 2, y0: cy - eh / 2, x1: cx + ew / 2, y1: cy + eh / 2 }; }
+function wkfPartStats(p) {
+  const d = WKF_PARTS[p.t], mat = WKF_MATS[p.m] || WKF_MATS.iron;
+  const k = (p.w * p.h) / (d.w * d.h);
+  return { mass: d.mass * k * mat.m, hp: d.hp * k * mat.h, gen: d.gen * k, cap: d.cap * k, use: d.use * k };
+}
+function wkfTotals(parts) {
+  const t = { n: parts.length, mass: 0, hp: 0, gen: 0, cap: 0, use: 0 };
+  parts.forEach(p => { if (!WKF_PARTS[p.t]) return; const s = wkfPartStats(p); t.mass += s.mass; t.hp += s.hp; t.gen += s.gen; t.cap += s.cap; t.use += s.use; });
+  return t;
+}
+let wkfUidN = Date.now() % 1000000;
+function wkfUid() { return 'p' + (wkfUidN++).toString(36); }
+function wkfRid() { return 'r' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36); }
+function wkfDefaultLayers() { return WKF_LAYERS.map(() => ({ v: true, k: false })); }
+function wkfNum(v, lo, hi, def, step) { v = Number(v); if (!isFinite(v)) return def; v = Math.max(lo, Math.min(hi, v)); return step ? Math.round(v / step) * step : v; }
+function wkfStr(v, max, def) { return typeof v === 'string' ? v.slice(0, max) : def; }
+function wkfSanitizePart(q, rep) {
+  if (!q || typeof q !== 'object') { rep.dropped++; return null; }
+  const d = WKF_PARTS[q.t];
+  if (!d) { rep.dropped++; return null; }
+  const p = {
+    u: typeof q.u === 'string' && /^[\w-]{1,20}$/.test(q.u) ? q.u : wkfUid(), t: d.id,
+    x: wkfNum(q.x, -500, 500, 0, 0.05), y: wkfNum(q.y, -500, 500, 0, 0.05),
+    w: Math.round(wkfNum(q.w, 1, 16, d.w)), h: Math.round(wkfNum(q.h, 1, 16, d.h)),
+    r: [0, 90, 180, 270].indexOf(q.r) >= 0 ? q.r : 0, f: q.f === true,
+    c: typeof q.c === 'string' && /^#[0-9a-fA-F]{6}$/.test(q.c) ? q.c : d.color,
+    m: WKF_MATS[q.m] ? q.m : 'iron', l: Math.round(wkfNum(q.l, 0, 8, d.layer)), g: typeof q.g === 'string' && q.g ? q.g.slice(0, 20) : null
+  };
+  if (d.sh === 'text') p.tx = wkfStr(q.tx, 2, d.ic || '?') || d.ic;
+  return p;
+}
+function wkfSanitizeRobot(r, rep) {
+  if (!r || typeof r !== 'object') return null;
+  rep = rep || { dropped: 0 };
+  const o = {
+    id: typeof r.id === 'string' && /^[\w-]{1,40}$/.test(r.id) ? r.id : wkfRid(),
+    name: wkfStr(r.name, 24, '名無しロボット') || '名無しロボット', desc: wkfStr(r.desc, 200, ''), fav: r.fav === true,
+    created: wkfNum(r.created, 0, 4e12, Date.now()), updated: wkfNum(r.updated, 0, 4e12, Date.now()), v: WKF_VER,
+    parts: [], layers: wkfDefaultLayers(), order: [0, 1, 2, 3, 4, 5, 6, 7, 8],
+    conns: Array.isArray(r.conns) ? r.conns.slice(0, 2000) : [], wiring: Array.isArray(r.wiring) ? r.wiring.slice(0, 2000) : [],
+    program: r.program && typeof r.program === 'object' ? r.program : null
+  };
+  const seen = new Set();
+  (Array.isArray(r.parts) ? r.parts : []).slice(0, WKF_MAX_PARTS).forEach(q => {
+    const p = wkfSanitizePart(q, rep); if (!p) return;
+    while (seen.has(p.u)) p.u = wkfUid();
+    seen.add(p.u); o.parts.push(p);
+  });
+  if (Array.isArray(r.layers)) r.layers.slice(0, 9).forEach((l, i) => { if (l && typeof l === 'object') o.layers[i] = { v: l.v !== false, k: l.k === true }; });
+  if (Array.isArray(r.order) && r.order.length === 9 && r.order.slice().sort().join() === '0,1,2,3,4,5,6,7,8') o.order = r.order.slice();
+  return o;
+}
+function wkfLoad() {
+  const base = { v: WKF_VER, slots: 12, robots: [], favParts: [] };
+  let raw = null;
+  try {
+    raw = localStorage.getItem(WKF_KEY);
+    if (!raw) return base;
+    const o = JSON.parse(raw);
+    if (!o || typeof o !== 'object' || !Array.isArray(o.robots)) throw new Error('bad');
+    const ids = new Set();
+    o.robots.forEach(r => { const q = wkfSanitizeRobot(r); if (!q) return; while (ids.has(q.id)) q.id = wkfRid(); ids.add(q.id); base.robots.push(q); });
+    base.slots = Math.round(wkfNum(o.slots, 6, 60, 12));
+    base.favParts = (Array.isArray(o.favParts) ? o.favParts : []).filter(id => WKF_PARTS[id]);
+    return base;
+  } catch (e) {
+    try { if (raw) localStorage.setItem(WKF_KEY + '_corrupt', raw); } catch (e2) { }
+    return { v: WKF_VER, slots: 12, robots: [], favParts: [], recovered: true };
+  }
+}
+let wkfData = wkfLoad();
+function wkfSaveData() {
+  try {
+    const s = JSON.stringify(wkfData);
+    if (s.length > WKF_MAX_BYTES) return false;
+    localStorage.setItem(WKF_KEY, s);
+    return true;
+  } catch (e) { return false; }
+}
+
+// ============================================================
+// 画面の土台（全画面オーバーレイ）
+// ============================================================
+function wkfH(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  if (props) for (const k in props) {
+    const v = props[k];
+    if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k === 'style') e.style.cssText = v;
+    else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
+  }
+  kids.flat().forEach(c => { if (c != null && c !== false) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+  return e;
+}
+(function () {
+  const st = document.createElement('style');
+  st.textContent = `
+#wkf-open{position:absolute;left:6px;top:70px;z-index:12;font-family:inherit;font-size:12px;font-weight:900;padding:4px 9px;background:#FF9100;color:#1E1E24;border:3px solid #1E1E24;border-radius:3px;box-shadow:3px 3px 0 #1E1E24;cursor:pointer;}
+#wkf-open:active{transform:translate(2px,2px);box-shadow:1px 1px 0 #1E1E24;}
+.wkf-root{position:fixed;inset:0;z-index:100001;background-color:#FFFDF0;background-image:radial-gradient(#E5E0C8 2px,transparent 2px);background-size:24px 24px;color:#1E1E24;font-family:'M PLUS Rounded 1c',sans-serif;font-weight:800;font-size:13px;display:flex;flex-direction:column;text-align:left;user-select:none;-webkit-user-select:none;}
+.wkf-root.hidden{display:none !important;}
+.wkf-root *{box-sizing:border-box;}
+.wkf-scr{position:absolute;inset:0;display:flex;flex-direction:column;}
+.wkf-scr.hidden{display:none !important;}
+.wkf-hd{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#FFD600;border-bottom:4px solid #1E1E24;flex-wrap:wrap;}
+.wkf-hd h2{margin:0;font-size:22px;font-weight:900;color:#FF3B6B;text-shadow:2px 2px 0 #1E1E24;letter-spacing:0;}
+.wkf-hd .sub{color:#1E1E24;font-size:12px;font-weight:800;}
+.wkf-b{font-family:inherit;font-size:12px;font-weight:900;padding:4px 7px;background:#FFFFFF;color:#1E1E24;border:3px solid #1E1E24;border-radius:3px;box-shadow:3px 3px 0 #1E1E24;cursor:pointer;white-space:nowrap;min-height:30px;transition:transform .08s,box-shadow .08s;}
+.wkf-b:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 #1E1E24;}
+.wkf-b:active{transform:translate(2px,2px);box-shadow:1px 1px 0 #1E1E24;}
+.wkf-b:disabled{opacity:.35;cursor:default;box-shadow:2px 2px 0 #1E1E24;transform:none;}
+.wkf-b.on{background:#FFD600;}
+.wkf-b.pri{background:#00E676;}
+.wkf-b.dng{background:#FF3B6B;color:#fff;}
+.wkf-b.sm{padding:1px 6px;font-size:11px;min-height:24px;border-width:2px;box-shadow:2px 2px 0 #1E1E24;}
+.wkf-in,.wkf-sel{font-family:inherit;font-weight:800;font-size:12px;background:#fff;color:#1E1E24;border:3px solid #1E1E24;border-radius:3px;padding:3px 6px;min-height:28px;max-width:100%;user-select:text;-webkit-user-select:text;}
+textarea.wkf-in{width:100%;min-height:120px;font-size:11px;}
+.wkf-gar{flex:1;overflow:auto;padding:14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px;align-content:start;}
+.wkf-card{background:#fff;border:3px solid #1E1E24;border-radius:3px;box-shadow:5px 5px 0 #1E1E24;padding:8px;display:flex;flex-direction:column;gap:6px;}
+.wkf-card.fav{background:#FFF7C2;}
+.wkf-card canvas{width:100%;height:110px;background:#FFFDF0;border:3px solid #1E1E24;border-radius:3px;}
+.wkf-card .nm{font-weight:900;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.wkf-card .st{font-size:11px;color:#1E1E24;line-height:1.5;font-weight:800;}
+.wkf-row{display:flex;gap:5px;flex-wrap:wrap;}
+.wkf-empty{grid-column:1/-1;text-align:center;font-weight:900;padding:50px 10px;line-height:1.9;font-size:14px;}
+.wkf-main{flex:1;min-height:0;display:flex;}
+.wkf-left{width:236px;flex:none;display:flex;flex-direction:column;background:#fff;border-right:4px solid #1E1E24;min-height:0;}
+.wkf-right{width:256px;flex:none;display:flex;flex-direction:column;background:#fff;border-left:4px solid #1E1E24;overflow:auto;min-height:0;}
+.wkf-mid{flex:1;min-width:0;position:relative;background:#FFFDF0;}
+.wkf-mid canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block;}
+.wkf-hint{position:absolute;left:8px;bottom:6px;font-size:11px;font-weight:900;pointer-events:none;background:#fff;border:2px solid #1E1E24;border-radius:2px;padding:1px 6px;}
+.wkf-bar{display:flex;gap:5px;flex-wrap:wrap;align-items:center;padding:6px 10px;background:#FFFFFF;border-bottom:3px solid #1E1E24;}
+.wkf-bar .sep{width:3px;height:22px;background:#1E1E24;margin:0 3px;border-radius:2px;}
+.wkf-bot{padding:4px 10px;background:#FFD600;border-top:4px solid #1E1E24;font-size:11px;font-weight:800;display:flex;gap:14px;flex-wrap:wrap;}
+.wkf-bot b{color:#1E1E24;font-weight:900;background:#fff;border:2px solid #1E1E24;border-radius:2px;padding:0 5px;}
+.wkf-cats{display:flex;flex-wrap:wrap;gap:4px;padding:6px;}
+.wkf-plist{flex:1;overflow:auto;padding:4px 6px 12px;min-height:0;}
+.wkf-prow{display:flex;gap:7px;align-items:center;padding:4px;margin-bottom:4px;border:3px solid transparent;border-radius:3px;cursor:pointer;}
+.wkf-prow:hover{background:#FFF7C2;border-color:#1E1E24;} .wkf-prow.sel{background:#FFD600;border-color:#1E1E24;}
+.wkf-prow canvas{width:38px;height:38px;flex:none;background:#FFFDF0;border:2px solid #1E1E24;border-radius:3px;}
+.wkf-prow .t{flex:1;min-width:0;} .wkf-prow .t div:first-child{font-weight:900;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.wkf-prow .t div+div{font-size:10px;font-weight:800;color:#555;}
+.wkf-sec{border-bottom:3px solid #1E1E24;padding:8px;} .wkf-sec h4{margin:0 0 6px;font-size:13px;font-weight:900;display:inline-block;background:#00D2FF;border:2px solid #1E1E24;border-radius:2px;padding:0 8px;box-shadow:2px 2px 0 #1E1E24;}
+.wkf-kv{display:grid;grid-template-columns:72px 1fr;gap:5px 6px;align-items:center;font-size:12px;}
+.wkf-sw{display:flex;flex-wrap:wrap;gap:4px;} .wkf-sw i{width:20px;height:20px;border:2px solid #1E1E24;border-radius:2px;cursor:pointer;display:block;} .wkf-sw i.on{outline:3px solid #FF3B6B;}
+.wkf-lay{display:flex;align-items:center;gap:3px;padding:2px 0;font-size:11px;} .wkf-lay span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.wkf-modal{position:absolute;inset:0;background:rgba(30,30,36,.55);display:flex;align-items:center;justify-content:center;z-index:5;padding:10px;}
+.wkf-mbox{background:#FFFDF0;border:4px solid #1E1E24;border-radius:3px;box-shadow:8px 8px 0 #1E1E24;padding:14px;width:min(560px,100%);max-height:100%;overflow:auto;display:flex;flex-direction:column;gap:10px;}
+.wkf-mbox h3{margin:0;font-size:17px;font-weight:900;color:#FF3B6B;text-shadow:2px 2px 0 #1E1E24;} .wkf-mbtn{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;}
+.wkf-toast{position:absolute;left:50%;bottom:48px;transform:translateX(-50%);background:#00E676;color:#1E1E24;border:3px solid #1E1E24;box-shadow:4px 4px 0 #1E1E24;padding:6px 14px;border-radius:3px;z-index:9;font-size:13px;font-weight:900;max-width:90%;pointer-events:none;}
+.wkf-toast.err{background:#FF3B6B;color:#fff;}
+.wkf-tabs-n{display:none;}
+.wkf-lst{margin:0;padding-left:0;list-style:none;font-size:12px;line-height:1.8;}
+.wkf-plbig{flex:1;overflow:auto;padding:10px 12px;}
+@media (max-width:759px){
+ .wkf-main{flex-direction:column;position:relative;}
+ .wkf-left,.wkf-right{position:absolute;left:0;right:0;bottom:0;width:auto;height:46%;z-index:3;border:0;border-top:4px solid #1E1E24;display:none;}
+ .wkf-root[data-panel="parts"] .wkf-left{display:flex;}
+ .wkf-root[data-panel="props"] .wkf-right{display:flex;}
+ .wkf-tabs-n{display:flex;gap:6px;padding:6px;background:#fff;border-top:3px solid #1E1E24;}
+ .wkf-tabs-n .wkf-b{flex:1;}
+ .wkf-hd h2{font-size:18px;}
+ .wkf-bar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:9px;}
+ .wkf-bar>*{flex:none;}
+ .wkf-bot{gap:6px;font-size:10px;}
+}`;
+  document.head.appendChild(st);
+})();
+
+const wkfRoot = wkfH('div', { class: 'wkf-root hidden', id: 'wkf-root' });
+document.body.appendChild(wkfRoot);
+const wkfGarageEl = wkfH('div', { class: 'wkf-scr hidden', id: 'wkf-garage' });
+const wkfPartsEl = wkfH('div', { class: 'wkf-scr hidden', id: 'wkf-parts' });
+const wkfEditorEl = wkfH('div', { class: 'wkf-scr hidden', id: 'wkf-editor' });
+wkfRoot.append(wkfGarageEl, wkfPartsEl, wkfEditorEl);
+let wkfIsOpen = false, wkfScreen = '';
+
+function wkfToast(msg, err) {
+  const t = wkfH('div', { class: 'wkf-toast' + (err ? ' err' : ''), text: msg });
+  wkfRoot.appendChild(t); setTimeout(() => t.remove(), 2200);
+}
+function wkfModal(title, build, buttons) {
+  const bg = wkfH('div', { class: 'wkf-modal' });
+  const box = wkfH('div', { class: 'wkf-mbox' });
+  const body = wkfH('div');
+  const bar = wkfH('div', { class: 'wkf-mbtn' });
+  const close = () => bg.remove();
+  box.append(wkfH('h3', { text: title }), body, bar);
+  if (build) build(body, close);
+  (buttons || [{ t: '閉じる' }]).forEach(b => bar.appendChild(wkfH('button', {
+    class: 'wkf-b ' + (b.cls || ''), text: b.t, onclick: () => { if (!b.fn || b.fn(body, close) !== false) close(); }
+  })));
+  bg.appendChild(box); wkfRoot.appendChild(bg);
+  return close;
+}
+function wkfConfirm(msg, yes, label, cls) { wkfModal('確認', b => { b.style.lineHeight = '1.7'; b.textContent = msg; }, [{ t: 'キャンセル' }, { t: label || 'OK', cls: cls || 'pri', fn: yes }]); }
+function wkfPrompt(title, val, ok, max) {
+  wkfModal(title, b => { const i = wkfH('input', { class: 'wkf-in', style: 'width:100%', maxlength: max || 24 }); i.value = val || ''; b.appendChild(i); setTimeout(() => { i.focus(); i.select(); }, 30); },
+    [{ t: 'キャンセル' }, { t: 'OK', cls: 'pri', fn: b => { const v = b.querySelector('input').value.trim(); if (!v) return false; ok(v); } }]);
+}
+function wkfShow(name) {
+  wkfScreen = name;
+  wkfGarageEl.classList.toggle('hidden', name !== 'garage');
+  wkfPartsEl.classList.toggle('hidden', name !== 'parts');
+  wkfEditorEl.classList.toggle('hidden', name !== 'editor');
+}
+function wkfFmt(n, d) { return (Math.round(n * Math.pow(10, d || 0)) / Math.pow(10, d || 0)).toString(); }
+function wkfIcon(cv, def) {
+  const s = 32 / Math.max(def.w, def.h, 2), dpr = 2; cv.width = 38 * dpr; cv.height = 38 * dpr;
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 19 * dpr, 19 * dpr);
+  wkfDrawPart(c, { t: def.id, x: -def.w / 2, y: -def.h / 2, w: def.w, h: def.h, r: 0, f: false, c: def.color, tx: def.ic }, s);
+}
+function wkfThumb(cv, robot) {
+  const W = 220, H = 150, dpr = 1; cv.width = W * dpr; cv.height = H * dpr;
+  const c = cv.getContext('2d'); c.fillStyle = '#FFFDF0'; c.fillRect(0, 0, W, H);
+  const ps = robot.parts.filter(p => WKF_PARTS[p.t]);
+  if (!ps.length) { c.fillStyle = '#999'; c.font = '12px sans-serif'; c.textAlign = 'center'; c.fillText('（空）', W / 2, H / 2); return; }
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  ps.forEach(p => { const e = wkfEff(p); x0 = Math.min(x0, e.x0); y0 = Math.min(y0, e.y0); x1 = Math.max(x1, e.x1); y1 = Math.max(y1, e.y1); });
+  const s = Math.min(26, (W - 16) / Math.max(1, x1 - x0), (H - 16) / Math.max(1, y1 - y0));
+  c.save(); c.translate(W / 2 - (x0 + x1) / 2 * s, H / 2 - (y0 + y1) / 2 * s);
+  robot.order.forEach(l => { if (robot.layers[l] && !robot.layers[l].v) return; ps.forEach(p => { if (p.l === l) wkfDrawPart(c, p, s); }); });
+  c.restore();
+}
+function wkfRobotStats(r) { return wkfTotals(r.parts); }
+
+// ============================================================
+// ガレージ
+// ============================================================
+let wkfGq = '';
+function wkfRenderGarage() {
+  const el = wkfGarageEl; el.textContent = '';
+  const hd = wkfH('div', { class: 'wkf-hd' },
+    wkfH('h2', { text: 'ロボット工房' }), wkfH('span', { class: 'sub', text: 'ロボットガレージ　保存枠 ' + wkfData.robots.length + ' / ' + wkfData.slots }),
+    wkfH('span', { style: 'flex:1' }),
+    wkfH('button', { class: 'wkf-b pri', text: '＋ 新規作成', onclick: wkfNewRobot }),
+    wkfH('button', { class: 'wkf-b', text: '設計図を読み込む', onclick: wkfImportDlg }),
+    wkfH('button', { class: 'wkf-b', text: 'パーツ管理', onclick: () => wkfOpenParts() }),
+    wkfH('button', { class: 'wkf-b', text: '枠を増やす', onclick: wkfMoreSlots }),
+    wkfH('button', { class: 'wkf-b dng', text: 'タイトルへ戻る', onclick: wkfClose }));
+  const q = wkfH('input', { class: 'wkf-in', placeholder: '名前で検索', style: 'width:150px' }); q.value = wkfGq;
+  q.addEventListener('input', () => { wkfGq = q.value; wkfFillGarage(grid); });
+  hd.insertBefore(q, hd.children[2]);
+  const grid = wkfH('div', { class: 'wkf-gar' });
+  el.append(hd, grid);
+  if (wkfData.recovered) { wkfData.recovered = false; wkfToast('工房のデータが壊れていたため、初期状態で開始しました（元データは別領域に退避済み）', true); }
+  wkfFillGarage(grid);
+}
+function wkfFillGarage(grid) {
+  grid.textContent = '';
+  const list = wkfData.robots.filter(r => !wkfGq || r.name.indexOf(wkfGq) >= 0).sort((a, b) => (b.fav - a.fav) || (b.updated - a.updated));
+  if (!list.length) {
+    grid.appendChild(wkfH('div', { class: 'wkf-empty' }, wkfData.robots.length ? '該当するロボットがありません。' : 'まだロボットがいません。「＋ 新規作成」から最初の1体を組み立てましょう。'));
+    return;
+  }
+  list.forEach(r => {
+    const t = wkfRobotStats(r), cv = wkfH('canvas');
+    const card = wkfH('div', { class: 'wkf-card' + (r.fav ? ' fav' : '') },
+      cv, wkfH('div', { class: 'nm', text: (r.fav ? '★ ' : '') + r.name }),
+      wkfH('div', { class: 'st', text: 'パーツ ' + t.n + '　質量 ' + wkfFmt(t.mass, 1) + ' kg　耐久 ' + wkfFmt(t.hp, 0) + '\n電力 +' + wkfFmt(t.gen, 0) + ' / -' + wkfFmt(t.use, 0) + ' W　電池 ' + wkfFmt(t.cap, 0) + ' Wh', style: 'white-space:pre-line' }),
+      wkfH('div', { class: 'wkf-row' },
+        wkfH('button', { class: 'wkf-b sm pri', text: '編集', onclick: () => wkfEdOpen(r, false) }),
+        wkfH('button', { class: 'wkf-b sm', text: '複製', onclick: () => wkfDupRobot(r) }),
+        wkfH('button', { class: 'wkf-b sm', text: '名前', onclick: () => wkfPrompt('名前を変更', r.name, v => { r.name = v; r.updated = Date.now(); wkfSaveData() || wkfToast('保存できませんでした', true); wkfRenderGarage(); }) }),
+        wkfH('button', { class: 'wkf-b sm' + (r.fav ? ' on' : ''), text: '★', onclick: () => { r.fav = !r.fav; wkfSaveData(); wkfRenderGarage(); } }),
+        wkfH('button', { class: 'wkf-b sm', text: 'パーツ', onclick: () => wkfRobotParts(r) }),
+        wkfH('button', { class: 'wkf-b sm', text: '書出', onclick: () => wkfExportDlg(r) }),
+        wkfH('button', { class: 'wkf-b sm dng', text: '削除', onclick: () => wkfConfirm('「' + r.name + '」を削除します。元に戻せません。', () => { wkfData.robots = wkfData.robots.filter(x => x !== r); wkfSaveData(); wkfRenderGarage(); }, '削除する', 'dng') })));
+    grid.appendChild(card); wkfThumb(cv, r);
+  });
+}
+function wkfNewRobot() {
+  if (wkfData.robots.length >= wkfData.slots) { wkfToast('保存枠がいっぱいです。削除するか「枠を増やす」を使ってください', true); return; }
+  const n = wkfData.robots.length + 1;
+  const r = wkfSanitizeRobot({ name: 'ロボット ' + n, parts: [] });
+  wkfEdOpen(r, true);
+}
+function wkfDupRobot(r) {
+  if (wkfData.robots.length >= wkfData.slots) { wkfToast('保存枠がいっぱいです', true); return; }
+  const c = wkfSanitizeRobot(JSON.parse(JSON.stringify(r)));
+  c.id = wkfRid(); c.name = (r.name + 'のコピー').slice(0, 24); c.fav = false; c.created = c.updated = Date.now();
+  wkfData.robots.push(c);
+  if (!wkfSaveData()) { wkfData.robots.pop(); wkfToast('保存できませんでした（容量）', true); return; }
+  wkfRenderGarage(); wkfToast('複製しました');
+}
+function wkfMoreSlots() {
+  if (wkfData.slots >= 60) { wkfToast('保存枠は最大60です', true); return; }
+  wkfData.slots = Math.min(60, wkfData.slots + 6); wkfSaveData(); wkfRenderGarage(); wkfToast('保存枠を6つ増やしました');
+}
+function wkfRobotParts(r) {
+  const cnt = {}; r.parts.forEach(p => { cnt[p.t] = (cnt[p.t] || 0) + 1; });
+  const ids = Object.keys(cnt).sort();
+  wkfModal('パーツ一覧：' + r.name, b => {
+    if (!ids.length) { b.textContent = 'パーツがありません。'; return; }
+    const ul = wkfH('ul', { class: 'wkf-lst' });
+    ids.forEach(id => { const d = WKF_PARTS[id]; ul.appendChild(wkfH('li', { text: d.name + '（' + (WKF_CATS.find(c => c[0] === d.cat) || [0, ''])[1] + '）× ' + cnt[id] })); });
+    b.appendChild(ul);
+  });
+}
+function wkfExportDlg(r) {
+  const json = JSON.stringify(Object.assign({ wkRobot: true }, r));
+  wkfModal('設計図の書き出し：' + r.name, b => {
+    b.appendChild(wkfH('div', { style: 'font-size:12px;color:#1E1E24;margin-bottom:6px', text: '下の文字列をコピーして保存すると、あとで「設計図を読み込む」で復元できます。' }));
+    const ta = wkfH('textarea', { class: 'wkf-in', readonly: true }); ta.value = json; b.appendChild(ta); setTimeout(() => ta.select(), 30);
+  }, [{
+    t: 'コピー', cls: 'pri', fn: b => { const ta = b.querySelector('textarea'); ta.select(); try { navigator.clipboard.writeText(ta.value).then(() => wkfToast('コピーしました'), () => { document.execCommand('copy'); wkfToast('コピーしました'); }); } catch (e) { try { document.execCommand('copy'); wkfToast('コピーしました'); } catch (e2) { wkfToast('コピーできませんでした', true); } } return false; }
+  }, {
+    t: 'ファイルに保存', fn: () => { try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' })); a.download = (r.name.replace(/[^\w぀-ヿ一-鿿 -]/g, '') || 'robot') + '.wkrobot.json'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); } catch (e) { wkfToast('保存できませんでした', true); } return false; }
+  }, { t: '閉じる' }]);
+}
+function wkfImportText(text) {
+  let o; try { o = JSON.parse(text); } catch (e) { return { err: '設計図として読めません（JSONの形式が違います）' }; }
+  if (!o || typeof o !== 'object' || !Array.isArray(o.parts)) return { err: '設計図のデータではありません' };
+  if (wkfData.robots.length >= wkfData.slots) return { err: '保存枠がいっぱいです' };
+  const rep = { dropped: 0 }, r = wkfSanitizeRobot(o, rep);
+  if (!r) return { err: '設計図のデータではありません' };
+  r.id = wkfRid(); r.fav = false; r.created = r.updated = Date.now();
+  wkfData.robots.push(r);
+  if (!wkfSaveData()) { wkfData.robots.pop(); return { err: '保存できませんでした（容量）' }; }
+  return { ok: r, dropped: rep.dropped };
+}
+function wkfImportDlg() {
+  wkfModal('設計図を読み込む', b => {
+    b.appendChild(wkfH('div', { style: 'font-size:12px;color:#1E1E24;margin-bottom:6px', text: '書き出した文字列を貼り付けるか、ファイルを選んでください。存在しないパーツは自動で取り除かれます。' }));
+    const ta = wkfH('textarea', { class: 'wkf-in', placeholder: '{"wkRobot":true, ...}' });
+    const fi = wkfH('input', { type: 'file', accept: '.json,application/json,text/plain', style: 'margin-top:6px;font-size:12px' });
+    fi.addEventListener('change', () => { const f = fi.files && fi.files[0]; if (!f) return; if (f.size > 2000000) { wkfToast('ファイルが大きすぎます', true); return; } const rd = new FileReader(); rd.onload = () => { ta.value = String(rd.result || ''); }; rd.readAsText(f); });
+    b.append(ta, fi);
+  }, [{ t: 'キャンセル' }, {
+    t: '読み込む', cls: 'pri', fn: b => {
+      const res = wkfImportText(b.querySelector('textarea').value);
+      if (res.err) { wkfToast(res.err, true); return false; }
+      wkfRenderGarage(); wkfToast('読み込みました' + (res.dropped ? '（未対応パーツ ' + res.dropped + ' 個を除外）' : ''));
+    }
+  }]);
+}
+
+// ============================================================
+// パーツ一覧（エディター左側・パーツ管理で共用）
+// ============================================================
+function wkfUsage() { const u = {}; wkfData.robots.forEach(r => r.parts.forEach(p => { u[p.t] = (u[p.t] || 0) + 1; })); return u; }
+function wkfPartList(host, st, onPick, o) {
+  o = o || {};
+  host.textContent = '';
+  const use = o.usage ? wkfUsage() : null;
+  const q = (st.q || '').trim();
+  let n = 0;
+  WKF_PART_LIST.forEach(d => {
+    if (st.cat && st.cat !== 'all' && d.cat !== st.cat) return;
+    if (st.fav && wkfData.favParts.indexOf(d.id) < 0) return;
+    if (q && d.name.indexOf(q) < 0 && d.id.indexOf(q.toLowerCase()) < 0) return;
+    n++;
+    const cv = wkfH('canvas'); wkfIcon(cv, d);
+    const isFav = wkfData.favParts.indexOf(d.id) >= 0;
+    const row = wkfH('div', { class: 'wkf-prow' + (st.pick === d.id ? ' sel' : ''), 'data-id': d.id, onclick: () => onPick(d.id) },
+      cv, wkfH('div', { class: 't' }, wkfH('div', { text: d.name }),
+        wkfH('div', { text: d.w + '×' + d.h + '　' + d.mass + 'kg　HP' + d.hp + (d.gen ? '　発電' + d.gen : '') + (d.cap ? '　電池' + d.cap : '') + (d.use ? '　-' + d.use + 'W' : '') + (use ? '　使用中 ' + (use[d.id] || 0) : '') })),
+      wkfH('button', { class: 'wkf-b sm' + (isFav ? ' on' : ''), text: '★', title: 'お気に入り', onclick: e => { e.stopPropagation(); const i = wkfData.favParts.indexOf(d.id); if (i >= 0) wkfData.favParts.splice(i, 1); else wkfData.favParts.push(d.id); wkfSaveData(); wkfPartList(host, st, onPick, o); } }));
+    host.appendChild(row);
+  });
+  if (!n) host.appendChild(wkfH('div', { style: 'padding:14px;color:#1E1E24;font-size:12px', text: '該当するパーツがありません。' }));
+}
+function wkfCatBar(host, st, redo) {
+  host.textContent = '';
+  [['all', 'すべて']].concat(WKF_CATS).forEach(c => host.appendChild(wkfH('button', { class: 'wkf-b sm' + ((st.cat || 'all') === c[0] ? ' on' : ''), text: c[1], onclick: () => { st.cat = c[0]; wkfCatBar(host, st, redo); redo(); } })));
+}
+const wkfPs = { cat: 'all', q: '', fav: false, pick: null };
+function wkfOpenParts() {
+  wkfShow('parts'); const el = wkfPartsEl; el.textContent = '';
+  const cats = wkfH('div', { class: 'wkf-cats' }), list = wkfH('div', { class: 'wkf-plbig' });
+  const redo = () => wkfPartList(list, wkfPs, id => { wkfPs.pick = id; redo(); }, { usage: true });
+  const q = wkfH('input', { class: 'wkf-in', placeholder: 'パーツ名で検索', style: 'width:170px' }); q.value = wkfPs.q;
+  q.addEventListener('input', () => { wkfPs.q = q.value; redo(); });
+  const fav = wkfH('button', { class: 'wkf-b' + (wkfPs.fav ? ' on' : ''), text: '★のみ', onclick: () => { wkfPs.fav = !wkfPs.fav; fav.classList.toggle('on', wkfPs.fav); redo(); } });
+  el.append(wkfH('div', { class: 'wkf-hd' }, wkfH('h2', { text: 'パーツ管理' }), wkfH('span', { class: 'sub', text: '全 ' + WKF_PART_LIST.length + ' 種' }), q, fav, wkfH('span', { style: 'flex:1' }), wkfH('button', { class: 'wkf-b', text: 'ガレージへ戻る', onclick: () => { wkfShow('garage'); wkfRenderGarage(); } })), cats, list);
+  wkfCatBar(cats, wkfPs, redo); redo();
+}
+
+// ============================================================
+// 組み立てエディター
+// ============================================================
+let wkfEd = null;      // 編集中の状態
+const wkfE = {};       // DOM参照
+let wkfEdBuilt = false;
+const wkfClip = { parts: null, n: 0 };
+
+function wkfSnap() { return JSON.stringify({ p: wkfEd.robot.parts, l: wkfEd.robot.layers, o: wkfEd.robot.order }); }
+function wkfRestore(s) { const o = JSON.parse(s); wkfEd.robot.parts = o.p; wkfEd.robot.layers = o.l; wkfEd.robot.order = o.o; const ids = new Set(o.p.map(p => p.u)); wkfEd.sel.forEach(u => { if (!ids.has(u)) wkfEd.sel.delete(u); }); }
+function wkfBefore() { wkfEd.undo.push(wkfSnap()); if (wkfEd.undo.length > 80) wkfEd.undo.shift(); wkfEd.redo = []; wkfEd.dirty = true; }
+function wkfUndo() { if (!wkfEd.undo.length) return; wkfEd.redo.push(wkfSnap()); wkfRestore(wkfEd.undo.pop()); wkfEd.dirty = true; wkfAfter(); }
+function wkfRedo() { if (!wkfEd.redo.length) return; wkfEd.undo.push(wkfSnap()); wkfRestore(wkfEd.redo.pop()); wkfEd.dirty = true; wkfAfter(); }
+function wkfAfter() { wkfDraw1(); wkfRenderProps(); wkfBotUpdate(); wkfTopUpdate(); }
+function wkfParts() { return wkfEd.robot.parts; }
+function wkfSelParts() { return wkfParts().filter(p => wkfEd.sel.has(p.u)); }
+function wkfLayerOK(p, forEdit) { const L = wkfEd.robot.layers[p.l]; return L && L.v && !(forEdit && L.k); }
+function wkfSnapV(v) { return wkfEd.snap ? Math.round(v / wkfEd.step) * wkfEd.step : Math.round(v * 20) / 20; }
+function wkfToWorld(px, py) { const f = wkfEd.flip ? -1 : 1; return { x: (px - wkfEd.ox) / wkfEd.s * f, y: (py - wkfEd.oy) / wkfEd.s }; }
+function wkfPick(w) {
+  const ord = wkfEd.robot.order.slice(); if (wkfEd.mode === 'back') ord.reverse();
+  const ps = wkfParts();
+  for (let oi = ord.length - 1; oi >= 0; oi--) {
+    const l = ord[oi];
+    for (let i = ps.length - 1; i >= 0; i--) {
+      const p = ps[i]; if (p.l !== l || !wkfLayerOK(p, true)) continue;
+      const e = wkfEff(p); if (w.x >= e.x0 && w.x <= e.x1 && w.y >= e.y0 && w.y <= e.y1) return p;
+    }
+  }
+  return null;
+}
+function wkfSelect(p, add) {
+  if (!add) wkfEd.sel.clear();
+  const grp = p.g ? wkfParts().filter(q => q.g === p.g && wkfLayerOK(q, true)) : [p];
+  const has = wkfEd.sel.has(p.u);
+  grp.forEach(q => { if (add && has) wkfEd.sel.delete(q.u); else wkfEd.sel.add(q.u); });
+}
+function wkfMirrorPart(p) {
+  const q = JSON.parse(JSON.stringify(p)); q.u = wkfUid();
+  const e = wkfEff(p); const nx0 = -e.x1;
+  q.x = nx0 + (e.ew - p.w) / 2; q.r = (360 - p.r) % 360; q.f = !p.f; q.g = null;
+  return q;
+}
+function wkfNewPart(id, x, y) {
+  const d = WKF_PARTS[id];
+  const p = { u: wkfUid(), t: id, x: x, y: y, w: d.w, h: d.h, r: 0, f: false, c: d.color, m: 'iron', l: d.layer, g: null };
+  if (d.sh === 'text') p.tx = d.ic;
+  if (wkfEd.lastColor && wkfEd.keepColor) p.c = wkfEd.lastColor;
+  return p;
+}
+function wkfSame(a, b) { return a.t === b.t && Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01 && a.w === b.w && a.h === b.h && a.r === b.r && a.l === b.l; }
+function wkfPlaceAt(w, stroke) {
+  const id = wkfEd.place; if (!id) return false;
+  const d = WKF_PARTS[id];
+  const L = wkfEd.robot.layers[d.layer]; if (L && L.k) { wkfToast('「' + WKF_LAYERS[d.layer] + '」レイヤーがロックされています', true); return false; }
+  const p = wkfNewPart(id, wkfSnapV(w.x - d.w / 2), wkfSnapV(w.y - d.h / 2));
+  const add = [p];
+  if (wkfEd.mirror) { const m = wkfMirrorPart(p); if (Math.abs(m.x - p.x) > 0.01) add.push(m); }
+  const fresh = add.filter(a => !wkfParts().some(b => wkfSame(a, b)));
+  if (!fresh.length) return false;
+  if (wkfParts().length + fresh.length > WKF_MAX_PARTS) { wkfToast('パーツ数の上限（' + WKF_MAX_PARTS + '）に達しました', true); return false; }
+  if (!stroke || !stroke.committed) { wkfBefore(); if (stroke) stroke.committed = true; }
+  fresh.forEach(a => wkfParts().push(a));
+  if (!wkfLayerShown(d.layer)) { /* 非表示レイヤーに置いた場合は表示に切り替える */ wkfEd.robot.layers[d.layer].v = true; wkfRenderLayers(); }
+  return true;
+}
+function wkfLayerShown(l) { return wkfEd.robot.layers[l].v; }
+function wkfEraseAt(w, stroke) {
+  const hit = [wkfPick(w)]; if (wkfEd.mirror) hit.push(wkfPick({ x: -w.x, y: w.y }));
+  const del = new Set(hit.filter(Boolean).map(p => p.u)); if (!del.size) return false;
+  if (!stroke || !stroke.committed) { wkfBefore(); if (stroke) stroke.committed = true; }
+  wkfEd.robot.parts = wkfParts().filter(p => !del.has(p.u)); del.forEach(u => wkfEd.sel.delete(u)); return true;
+}
+function wkfDelete() {
+  const sp = wkfSelParts().filter(p => wkfLayerOK(p, true)); if (!sp.length) return;
+  wkfBefore(); const del = new Set(sp.map(p => p.u));
+  if (wkfEd.mirror) sp.forEach(p => { const m = wkfMirrorPart(p); wkfParts().forEach(q => { if (!del.has(q.u) && wkfSame(q, m)) del.add(q.u); }); });
+  wkfEd.robot.parts = wkfParts().filter(p => !del.has(p.u)); wkfEd.sel.clear(); wkfAfter();
+}
+function wkfCopy() {
+  const sp = wkfSelParts(); if (!sp.length) { wkfToast('コピーするパーツを選んでください', true); return false; }
+  wkfClip.parts = JSON.parse(JSON.stringify(sp)); wkfClip.n = 0; wkfToast(sp.length + ' 個をコピーしました'); wkfTopUpdate(); return true;
+}
+function wkfCut() { if (wkfCopy()) wkfDelete(); }
+function wkfPaste() {
+  if (!wkfClip.parts || !wkfClip.parts.length) { wkfToast('コピーしたパーツがありません', true); return; }
+  if (wkfParts().length + wkfClip.parts.length > WKF_MAX_PARTS) { wkfToast('パーツ数の上限を超えます', true); return; }
+  wkfClip.n++; const off = wkfClip.n * (wkfEd.snap ? Math.max(1, wkfEd.step) : 1);
+  wkfBefore(); const map = {}, add = [];
+  wkfClip.parts.forEach(c => { const p = JSON.parse(JSON.stringify(c)); p.u = wkfUid(); p.x += off; p.y += off; if (p.g) { map[p.g] = map[p.g] || ('g' + wkfUid()); p.g = map[p.g]; } if (!WKF_PARTS[p.t]) return; add.push(p); });
+  add.forEach(p => wkfParts().push(p)); wkfEd.sel = new Set(add.map(p => p.u)); wkfAfter();
+}
+function wkfSelBox() {
+  const sp = wkfSelParts(); if (!sp.length) return null;
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; sp.forEach(p => { const e = wkfEff(p); x0 = Math.min(x0, e.x0); y0 = Math.min(y0, e.y0); x1 = Math.max(x1, e.x1); y1 = Math.max(y1, e.y1); });
+  return { x0, y0, x1, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+}
+function wkfResnap(p) { const e = wkfEff(p); const nx = wkfSnapV(e.x0), ny = wkfSnapV(e.y0); p.x += nx - e.x0; p.y += ny - e.y0; }
+function wkfRotate() {
+  const sp = wkfSelParts().filter(p => wkfLayerOK(p, true)); if (!sp.length) { wkfToast('回転するパーツを選んでください', true); return; }
+  wkfBefore(); const b = wkfSelBox();
+  sp.forEach(p => { const e = wkfEff(p), dx = e.cx - b.cx, dy = e.cy - b.cy; const ncx = b.cx - dy, ncy = b.cy + dx; p.x = ncx - p.w / 2; p.y = ncy - p.h / 2; p.r = (p.r + 90) % 360; });
+  if (wkfEd.snap) sp.forEach(wkfResnap);
+  wkfAfter();
+}
+function wkfFlip() {
+  const sp = wkfSelParts().filter(p => wkfLayerOK(p, true)); if (!sp.length) { wkfToast('反転するパーツを選んでください', true); return; }
+  wkfBefore(); const b = wkfSelBox();
+  sp.forEach(p => { const e = wkfEff(p); const ncx = 2 * b.cx - e.cx; p.x = ncx - p.w / 2; p.r = (360 - p.r) % 360; p.f = !p.f; });
+  wkfAfter();
+}
+function wkfNudge(dx, dy) {
+  const sp = wkfSelParts().filter(p => wkfLayerOK(p, true)); if (!sp.length) return;
+  wkfBefore(); const st = wkfEd.snap ? wkfEd.step : 0.25; sp.forEach(p => { p.x = Math.round((p.x + dx * st) * 100) / 100; p.y = Math.round((p.y + dy * st) * 100) / 100; }); wkfAfter();
+}
+function wkfGroup(on) {
+  const sp = wkfSelParts().filter(p => wkfLayerOK(p, true)); if (sp.length < (on ? 2 : 1)) { wkfToast(on ? '2個以上を選んでください' : 'パーツを選んでください', true); return; }
+  wkfBefore(); const g = on ? 'g' + wkfUid() : null; sp.forEach(p => { p.g = g; }); wkfAfter();
+}
+function wkfEditSel(fn) {
+  const sp = wkfSelParts().filter(p => wkfLayerOK(p, true)); if (!sp.length) return;
+  wkfBefore(); sp.forEach(fn); wkfAfter();
+}
+function wkfFit() {
+  const cv = wkfE.cv, w = cv.clientWidth || 600, h = cv.clientHeight || 400;
+  const ps = wkfParts().filter(p => WKF_PARTS[p.t]);
+  if (!ps.length) { wkfEd.s = 28; wkfEd.ox = w / 2; wkfEd.oy = h * 0.6; wkfDraw1(); return; }
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; ps.forEach(p => { const e = wkfEff(p); x0 = Math.min(x0, e.x0); y0 = Math.min(y0, e.y0); x1 = Math.max(x1, e.x1); y1 = Math.max(y1, e.y1); });
+  wkfEd.s = Math.max(8, Math.min(60, Math.min((w - 60) / Math.max(1, x1 - x0), (h - 60) / Math.max(1, y1 - y0))));
+  const f = wkfEd.flip ? -1 : 1;
+  wkfEd.ox = w / 2 - f * (x0 + x1) / 2 * wkfEd.s; wkfEd.oy = h / 2 - (y0 + y1) / 2 * wkfEd.s; wkfDraw1();
+}
+function wkfZoom(k, cx, cy) {
+  const cv = wkfE.cv; cx = cx == null ? (cv.clientWidth / 2) : cx; cy = cy == null ? (cv.clientHeight / 2) : cy;
+  const ns = Math.max(6, Math.min(90, wkfEd.s * k)), r = ns / wkfEd.s;
+  wkfEd.ox = cx - (cx - wkfEd.ox) * r; wkfEd.oy = cy - (cy - wkfEd.oy) * r; wkfEd.s = ns; wkfDraw1(); wkfBotUpdate();
+}
+
+// ---------- 描画 ----------
+function wkfDraw1() {
+  if (!wkfEd || wkfEd.raf) return;
+  wkfEd.raf = requestAnimationFrame(() => { wkfEd.raf = 0; wkfDrawNow(); });
+}
+function wkfSizeCv() {
+  const cv = wkfE.cv, dpr = Math.min(2, window.devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return false;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  return dpr;
+}
+function wkfDrawNow() {
+  if (!wkfEd || !wkfIsOpen || wkfScreen !== 'editor') return;
+  const dpr = wkfSizeCv(); if (!dpr) return;
+  const cv = wkfE.cv, c = cv.getContext('2d'), W = cv.clientWidth, H = cv.clientHeight, e = wkfEd, s = e.s, f = e.flip ? -1 : 1;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.fillStyle = '#FFFDF0'; c.fillRect(0, 0, W, H);
+  c.save(); c.translate(e.ox, e.oy); if (e.flip) c.scale(-1, 1);
+  // グリッド
+  const wx0 = Math.min((0 - e.ox) / s * f, (W - e.ox) / s * f), wx1 = Math.max((0 - e.ox) / s * f, (W - e.ox) / s * f), wy0 = (0 - e.oy) / s, wy1 = (H - e.oy) / s;
+  if (e.grid) {
+    const st = e.step; let px = s * st, mul = 1; while (px * mul < 7) mul *= 2; const stp = st * mul;
+    c.lineWidth = 1;
+    for (let x = Math.floor(wx0 / stp) * stp; x <= wx1; x += stp) { const maj = Math.abs(Math.round(x / 5) * 5 - x) < 1e-6; c.strokeStyle = maj ? '#CFC8A4' : '#E9E4CC'; c.beginPath(); c.moveTo(x * s, wy0 * s); c.lineTo(x * s, wy1 * s); c.stroke(); }
+    for (let y = Math.floor(wy0 / stp) * stp; y <= wy1; y += stp) { const maj = Math.abs(Math.round(y / 5) * 5 - y) < 1e-6; c.strokeStyle = maj ? '#CFC8A4' : '#E9E4CC'; c.beginPath(); c.moveTo(wx0 * s, y * s); c.lineTo(wx1 * s, y * s); c.stroke(); }
+  }
+  c.lineWidth = 1.5; c.strokeStyle = e.mirror ? '#A855F7' : '#00A8D6'; c.setLineDash(e.mirror ? [6, 4] : [2, 4]); c.beginPath(); c.moveTo(0, wy0 * s); c.lineTo(0, wy1 * s); c.stroke();
+  c.strokeStyle = '#00B85C'; c.setLineDash([2, 4]); c.beginPath(); c.moveTo(wx0 * s, 0); c.lineTo(wx1 * s, 0); c.stroke(); c.setLineDash([]);
+  // パーツ
+  const ord = e.robot.order.slice(); if (e.mode === 'back') ord.reverse();
+  const ps = e.robot.parts;
+  ord.forEach(l => {
+    if (!e.robot.layers[l].v) return;
+    const al = e.mode === 'inner' ? (l === 1 || l === 5 || l === 7 ? 0.16 : 1) : 1;
+    for (let i = 0; i < ps.length; i++) if (ps[i].l === l) wkfDrawPart(c, ps[i], s, al);
+  });
+  // 選択の輪郭
+  c.lineWidth = 3; c.strokeStyle = '#FF3B6B'; c.setLineDash([6, 4]);
+  ps.forEach(p => { if (!e.sel.has(p.u)) return; const b = wkfEff(p); c.strokeRect(b.x0 * s - 1, b.y0 * s - 1, (b.x1 - b.x0) * s + 2, (b.y1 - b.y0) * s + 2); });
+  c.setLineDash([]);
+  // 配置プレビュー
+  if (e.tool === 'place' && e.place && e.hover) {
+    const d = WKF_PARTS[e.place], g = wkfNewPart(e.place, wkfSnapV(e.hover.x - d.w / 2), wkfSnapV(e.hover.y - d.h / 2));
+    wkfDrawPart(c, g, s, 0.55); if (e.mirror) wkfDrawPart(c, wkfMirrorPart(g), s, 0.55);
+    c.strokeStyle = '#00B85C'; c.lineWidth = 2; c.strokeRect(g.x * s, g.y * s, g.w * s, g.h * s);
+  }
+  // 範囲選択
+  if (e.drag && e.drag.k === 'box') { const d = e.drag; c.fillStyle = 'rgba(255,59,107,0.12)'; c.strokeStyle = '#FF3B6B'; c.lineWidth = 1; c.setLineDash([4, 3]);
+    const x = Math.min(d.x0, d.x1) * s, y = Math.min(d.y0, d.y1) * s, w = Math.abs(d.x1 - d.x0) * s, h = Math.abs(d.y1 - d.y0) * s; c.fillRect(x, y, w, h); c.strokeRect(x, y, w, h); c.setLineDash([]); }
+  c.restore();
+  c.fillStyle = '#FFD600'; c.strokeStyle = '#1E1E24'; c.lineWidth = 2; c.fillRect(7, 7, 150, 20); c.strokeRect(7, 7, 150, 20); c.fillStyle = '#1E1E24'; c.font = '900 11px "M PLUS Rounded 1c", sans-serif'; c.textBaseline = 'middle'; c.textAlign = 'left';
+  c.fillText({ front: '正面図', back: '背面図（左右反転）', inner: '内部表示' }[e.mode] + (e.mirror ? ' ・ミラー' : ''), 11, 16);
+}
+
+// ---------- UI の構築 ----------
+const wkfBtnRefs = {};
+function wkfTb(label, fn, key, title) {
+  const b = wkfH('button', { class: 'wkf-b', text: label, title: title || '', onclick: fn }); if (key) wkfBtnRefs[key] = b; return b;
+}
+function wkfBuildEditor() {
+  if (wkfEdBuilt) return; wkfEdBuilt = true;
+  const el = wkfEditorEl; el.textContent = '';
+  const sep = () => wkfH('span', { class: 'sep' });
+  const nameIn = wkfH('input', { class: 'wkf-in', style: 'width:140px', maxlength: 24, title: 'ロボットの名前' });
+  nameIn.addEventListener('change', () => { const v = nameIn.value.trim(); if (!v) { nameIn.value = wkfEd.robot.name; return; } if (v !== wkfEd.robot.name) { wkfEd.robot.name = v; wkfEd.dirty = true; wkfTopUpdate(); } });
+  wkfE.name = nameIn;
+  const bar1 = wkfH('div', { class: 'wkf-bar' },
+    wkfTb('保存', () => wkfEdSave(), 'save'), wkfTb('戻る', () => wkfEdBack(), 'back'), nameIn, sep(),
+    wkfTb('元に戻す', wkfUndo, 'undo'), wkfTb('やり直す', wkfRedo, 'redo'), sep(),
+    wkfTb('コピー', wkfCopy, 'copy'), wkfTb('切り取り', wkfCut, 'cut'), wkfTb('貼り付け', wkfPaste, 'paste'), wkfTb('削除', wkfDelete, 'del'), sep(),
+    wkfTb('回転', wkfRotate, 'rot', '選択を90度回転 (R)'), wkfTb('左右反転', wkfFlip, 'flip', '選択を左右反転 (F)'),
+    wkfTb('ミラー編集', () => { wkfEd.mirror = !wkfEd.mirror; wkfTopUpdate(); wkfDraw1(); }, 'mirror', '中央線を軸に、左右対称で配置・削除'),
+    wkfTb('グループ化', () => wkfGroup(true), 'grp'), wkfTb('解除', () => wkfGroup(false), 'ungrp'));
+  const viewSel = wkfH('select', { class: 'wkf-sel', title: '表示' }, wkfH('option', { value: 'front', text: '正面図' }), wkfH('option', { value: 'back', text: '背面図' }), wkfH('option', { value: 'inner', text: '内部表示' }));
+  viewSel.addEventListener('change', () => { const was = wkfEd.flip; wkfEd.mode = viewSel.value; wkfEd.flip = wkfEd.mode === 'back'; if (was !== wkfEd.flip) wkfEd.ox = wkfE.cv.clientWidth - wkfEd.ox; wkfDraw1(); });
+  wkfE.view = viewSel;
+  const stepSel = wkfH('select', { class: 'wkf-sel', title: 'グリッドの間隔' }, wkfH('option', { value: '0.5', text: '間隔 0.5' }), wkfH('option', { value: '1', text: '間隔 1' }), wkfH('option', { value: '2', text: '間隔 2' }));
+  stepSel.value = '1'; stepSel.addEventListener('change', () => { wkfEd.step = +stepSel.value; wkfDraw1(); }); wkfE.step = stepSel;
+  const bar2 = wkfH('div', { class: 'wkf-bar' },
+    wkfTb('選択', () => wkfTool('select'), 'tSelect'), wkfTb('配置', () => wkfTool('place'), 'tPlace'), wkfTb('消しゴム', () => wkfTool('erase'), 'tErase'), wkfTb('移動', () => wkfTool('pan'), 'tPan', 'キャンバスを動かす (Space+ドラッグ / 右ドラッグ / 2本指)'), sep(),
+    wkfTb('グリッド', () => { wkfEd.grid = !wkfEd.grid; wkfTopUpdate(); wkfDraw1(); }, 'grid'), wkfTb('スナップ', () => { wkfEd.snap = !wkfEd.snap; wkfTopUpdate(); wkfDraw1(); }, 'snap'), stepSel, viewSel, sep(),
+    wkfTb('−', () => wkfZoom(1 / 1.25), 'zo'), wkfTb('＋', () => wkfZoom(1.25), 'zi'), wkfTb('全体表示', wkfFit, 'fit'));
+  // 左：パーツ一覧
+  const catsEl = wkfH('div', { class: 'wkf-cats' }), listEl = wkfH('div', { class: 'wkf-plist' });
+  const q = wkfH('input', { class: 'wkf-in', placeholder: 'パーツ検索', style: 'margin:5px 5px 0' });
+  const favB = wkfH('button', { class: 'wkf-b sm', text: '★のみ', style: 'margin:4px 5px 0', onclick: () => { wkfEd.pal.fav = !wkfEd.pal.fav; favB.classList.toggle('on', wkfEd.pal.fav); wkfFillPalette(); } });
+  q.addEventListener('input', () => { wkfEd.pal.q = q.value; wkfFillPalette(); });
+  wkfE.q = q; wkfE.favB = favB; wkfE.cats = catsEl; wkfE.list = listEl;
+  const left = wkfH('div', { class: 'wkf-left' }, q, favB, catsEl, listEl);
+  // 中央
+  const cv = wkfH('canvas'); wkfE.cv = cv;
+  const hint = wkfH('div', { class: 'wkf-hint' }); wkfE.hint = hint;
+  const mid = wkfH('div', { class: 'wkf-mid' }, cv, hint); wkfE.mid = mid;
+  // 右
+  const right = wkfH('div', { class: 'wkf-right' }); wkfE.right = right;
+  const main = wkfH('div', { class: 'wkf-main' }, left, mid, right);
+  wkfE.bot = wkfH('div', { class: 'wkf-bot' });
+  const tabs = wkfH('div', { class: 'wkf-tabs-n' },
+    wkfH('button', { class: 'wkf-b', text: 'パーツ', onclick: () => wkfPanel('parts') }), wkfH('button', { class: 'wkf-b', text: '詳細・レイヤー', onclick: () => wkfPanel('props') }));
+  el.append(bar1, bar2, main, wkfE.bot, tabs);
+  wkfBindCanvas(cv);
+  if (window.ResizeObserver) new ResizeObserver(() => wkfDraw1()).observe(mid);
+  window.addEventListener('resize', () => { if (wkfIsOpen) wkfDraw1(); });
+}
+function wkfPanel(n) { wkfRoot.dataset.panel = wkfRoot.dataset.panel === n ? '' : n; setTimeout(() => wkfDraw1(), 30); }
+function wkfTool(t) {
+  wkfEd.tool = t;
+  if (t === 'place' && !wkfEd.place) { wkfToast('左のパーツ一覧から、置きたいパーツを選んでください'); if (wkfRoot.dataset.panel !== undefined) wkfRoot.dataset.panel = 'parts'; }
+  wkfTopUpdate(); wkfDraw1();
+}
+function wkfFillPalette() {
+  wkfPartList(wkfE.list, wkfEd.pal, id => { wkfEd.place = id; wkfEd.pal.pick = id; wkfEd.tool = 'place'; if (window.innerWidth < 760) wkfRoot.dataset.panel = ''; wkfFillPalette(); wkfTopUpdate(); wkfDraw1(); });
+}
+function wkfTopUpdate() {
+  if (!wkfEd) return;
+  const B = wkfBtnRefs, e = wkfEd, has = e.sel.size > 0;
+  B.undo.disabled = !e.undo.length; B.redo.disabled = !e.redo.length;
+  ['copy', 'cut', 'del', 'rot', 'flip', 'grp', 'ungrp'].forEach(k => { B[k].disabled = !has; });
+  B.paste.disabled = !(wkfClip.parts && wkfClip.parts.length);
+  B.mirror.classList.toggle('on', e.mirror); B.grid.classList.toggle('on', e.grid); B.snap.classList.toggle('on', e.snap);
+  B.tSelect.classList.toggle('on', e.tool === 'select'); B.tPlace.classList.toggle('on', e.tool === 'place'); B.tErase.classList.toggle('on', e.tool === 'erase'); B.tPan.classList.toggle('on', e.tool === 'pan');
+  B.save.classList.toggle('pri', e.dirty || e.isNew); B.save.textContent = e.dirty ? '保存＊' : '保存';
+  wkfE.hint.textContent = { select: '選択：クリック／ドラッグで範囲選択（Shiftで追加）', place: e.place ? '配置：「' + WKF_PARTS[e.place].name + '」をクリックで置く（ドラッグで連続配置）' : '配置：パーツを選んでください', erase: '消しゴム：クリック／ドラッグで削除', pan: '移動：ドラッグでキャンバスを動かす' }[e.tool];
+}
+function wkfBotUpdate() {
+  if (!wkfEd) return;
+  const e = wkfEd, sp = wkfSelParts(), t = wkfTotals(sp.length ? sp : e.robot.parts), tot = wkfTotals(e.robot.parts);
+  const hv = e.hover ? '(' + wkfFmt(wkfSnapV(e.hover.x), 2) + ', ' + wkfFmt(wkfSnapV(e.hover.y), 2) + ')' : '(-, -)';
+  let sel = '選択なし';
+  if (sp.length === 1) { const p = sp[0]; sel = WKF_PARTS[p.t].name + '　サイズ ' + p.w + '×' + p.h + '　角度 ' + p.r + '°'; } else if (sp.length > 1) sel = sp.length + '個を選択';
+  const bt = [['座標', hv], ['選択', sel], ['質量', wkfFmt(t.mass, 1) + ' kg'], ['耐久', wkfFmt(t.hp, 0)], ['電力', '+' + wkfFmt(t.gen, 0) + ' / -' + wkfFmt(t.use, 0) + ' W'], ['パーツ', tot.n + ' / ' + WKF_MAX_PARTS], ['拡大', Math.round(e.s / 28 * 100) + '%']];
+  wkfE.bot.textContent = '';
+  bt.forEach(a => wkfE.bot.appendChild(wkfH('span', null, a[0] + ' ', wkfH('b', { text: a[1] }))));
+  if (tot.use > tot.gen && tot.cap <= 0 && tot.use > 0) wkfE.bot.appendChild(wkfH('span', { style: 'color:#FF3B6B;font-weight:900', text: '電力不足（発電・電池なし）' }));
+}
+function wkfRenderLayers() {
+  const host = wkfE.layers; if (!host || !wkfEd) return; host.textContent = '';
+  const r = wkfEd.robot, cnt = {}; r.parts.forEach(p => { cnt[p.l] = (cnt[p.l] || 0) + 1; });
+  r.order.forEach((l, i) => {
+    const L = r.layers[l];
+    host.appendChild(wkfH('div', { class: 'wkf-lay' },
+      wkfH('button', { class: 'wkf-b sm' + (L.v ? ' on' : ''), text: L.v ? '表示' : '非表', title: '表示切替', onclick: () => { wkfBefore(); L.v = !L.v; wkfAfter(); wkfRenderLayers(); } }),
+      wkfH('button', { class: 'wkf-b sm' + (L.k ? ' on' : ''), text: L.k ? 'ロック' : '解放', title: 'ロック切替', onclick: () => { wkfBefore(); L.k = !L.k; if (L.k) r.parts.forEach(p => { if (p.l === l) wkfEd.sel.delete(p.u); }); wkfAfter(); wkfRenderLayers(); } }),
+      wkfH('span', { text: WKF_LAYERS[l] + ' (' + (cnt[l] || 0) + ')' }),
+      wkfH('button', { class: 'wkf-b sm', text: '▲', disabled: i === 0, onclick: () => { wkfBefore(); [r.order[i - 1], r.order[i]] = [r.order[i], r.order[i - 1]]; wkfAfter(); wkfRenderLayers(); } }),
+      wkfH('button', { class: 'wkf-b sm', text: '▼', disabled: i === r.order.length - 1, onclick: () => { wkfBefore(); [r.order[i + 1], r.order[i]] = [r.order[i], r.order[i + 1]]; wkfAfter(); wkfRenderLayers(); } })));
+  });
+}
+function wkfRenderProps() {
+  const R = wkfE.right; if (!R || !wkfEd) return; R.textContent = '';
+  const sp = wkfSelParts(), e = wkfEd;
+  const sec = wkfH('div', { class: 'wkf-sec' }); sec.appendChild(wkfH('h4', { text: 'プロパティ' }));
+  if (!sp.length) { sec.appendChild(wkfH('div', { style: 'font-size:12px;color:#1E1E24;line-height:1.7', text: 'パーツを選ぶと、ここで大きさ・角度・色・材質・レイヤーを変更できます。' }));
+    const ta = wkfH('textarea', { class: 'wkf-in', style: 'min-height:60px;margin-top:6px;font-family:inherit', placeholder: 'ロボットの説明', maxlength: 200 }); ta.value = e.robot.desc;
+    ta.addEventListener('change', () => { e.robot.desc = ta.value.slice(0, 200); e.dirty = true; wkfTopUpdate(); }); sec.appendChild(ta);
+  } else {
+    const one = sp.length === 1 ? sp[0] : null, d = one ? WKF_PARTS[one.t] : null;
+    const kv = wkfH('div', { class: 'wkf-kv' });
+    const row = (k, v) => kv.append(wkfH('span', { text: k }), v);
+    if (one) { row('名前', wkfH('b', { text: d.name })); row('種類', wkfH('span', { text: WKF_CATS.find(c => c[0] === d.cat)[1] + ' / ' + d.id })); }
+    else row('選択', wkfH('b', { text: sp.length + ' 個' }));
+    const num = (val, lo, hi, step, fn) => { const i = wkfH('input', { class: 'wkf-in', type: 'number', min: lo, max: hi, step: step, style: 'width:70px' }); i.value = val; i.addEventListener('change', () => { let v = Number(i.value); if (!isFinite(v)) { wkfRenderProps(); return; } v = Math.max(lo, Math.min(hi, v)); fn(v); }); return i; };
+    if (one) {
+      row('位置X', num(wkfFmt(one.x, 2), -500, 500, 0.25, v => wkfEditSel(p => { p.x = Math.round(v * 100) / 100; })));
+      row('位置Y', num(wkfFmt(one.y, 2), -500, 500, 0.25, v => wkfEditSel(p => { p.y = Math.round(v * 100) / 100; })));
+      row('幅', num(one.w, 1, 16, 1, v => wkfEditSel(p => { const c = wkfEff(p); p.w = Math.round(v); p.x = c.cx - p.w / 2; })));
+      row('高さ', num(one.h, 1, 16, 1, v => wkfEditSel(p => { const c = wkfEff(p); p.h = Math.round(v); p.y = c.cy - p.h / 2; })));
+    }
+    const ang = wkfH('select', { class: 'wkf-sel' }); [0, 90, 180, 270].forEach(a => ang.appendChild(wkfH('option', { value: a, text: a + '°' }))); ang.value = one ? one.r : '';
+    if (!one) ang.insertBefore(wkfH('option', { value: '', text: '—' }), ang.firstChild);
+    ang.addEventListener('change', () => { if (ang.value === '') return; wkfEditSel(p => { p.r = +ang.value; }); }); row('角度', ang);
+    const mat = wkfH('select', { class: 'wkf-sel' }); Object.keys(WKF_MATS).forEach(k => mat.appendChild(wkfH('option', { value: k, text: WKF_MATS[k].name }))); mat.value = one ? one.m : (sp.every(p => p.m === sp[0].m) ? sp[0].m : 'iron');
+    mat.addEventListener('change', () => wkfEditSel(p => { p.m = mat.value; })); row('材質', mat);
+    const lay = wkfH('select', { class: 'wkf-sel' }); WKF_LAYERS.forEach((n, i) => lay.appendChild(wkfH('option', { value: i, text: n }))); lay.value = sp.every(p => p.l === sp[0].l) ? sp[0].l : '';
+    lay.addEventListener('change', () => { if (lay.value === '') return; wkfEditSel(p => { p.l = +lay.value; }); wkfRenderLayers(); }); row('レイヤー', lay);
+    if (one && WKF_PARTS[one.t].sh === 'text') { const t = wkfH('input', { class: 'wkf-in', maxlength: 2, style: 'width:50px' }); t.value = one.tx || ''; t.addEventListener('change', () => wkfEditSel(p => { p.tx = (t.value || '?').slice(0, 2); })); row('表示文字', t); }
+    const sw = wkfH('div', { class: 'wkf-sw' });
+    WKF_SWATCH.forEach(col => sw.appendChild(wkfH('i', { style: 'background:' + col, class: one && one.c.toLowerCase() === col.toLowerCase() ? 'on' : '', onclick: () => { e.lastColor = col; wkfEditSel(p => { p.c = col; }); } })));
+    const pick = wkfH('input', { type: 'color', style: 'width:26px;height:22px;padding:0;border:0;background:none' }); pick.value = one ? one.c : '#8a94a6';
+    pick.addEventListener('change', () => { e.lastColor = pick.value; wkfEditSel(p => { p.c = pick.value; }); }); sw.appendChild(pick);
+    row('色', sw);
+    const st = wkfTotals(sp);
+    row('質量', wkfH('span', { text: wkfFmt(st.mass, 2) + ' kg' })); row('耐久', wkfH('span', { text: wkfFmt(st.hp, 0) }));
+    if (st.gen || st.cap || st.use) row('電力', wkfH('span', { text: '発電 ' + wkfFmt(st.gen, 1) + ' / 消費 ' + wkfFmt(st.use, 1) + ' W　電池 ' + wkfFmt(st.cap, 0) + ' Wh' }));
+    if (sp.some(p => p.g)) row('グループ', wkfH('span', { text: 'あり（選ぶと全体が選択）' }));
+    sec.appendChild(kv);
+  }
+  const sec2 = wkfH('div', { class: 'wkf-sec' }, wkfH('h4', { text: 'レイヤー' })), lay = wkfH('div'); sec2.appendChild(lay); wkfE.layers = lay;
+  const tot = wkfTotals(e.robot.parts);
+  const sec3 = wkfH('div', { class: 'wkf-sec' }, wkfH('h4', { text: 'ロボット情報' }),
+    wkfH('div', { class: 'wkf-kv' }, wkfH('span', { text: 'パーツ数' }), wkfH('b', { text: tot.n + ' / ' + WKF_MAX_PARTS }), wkfH('span', { text: '総質量' }), wkfH('b', { text: wkfFmt(tot.mass, 1) + ' kg' }),
+      wkfH('span', { text: '総耐久' }), wkfH('b', { text: wkfFmt(tot.hp, 0) }), wkfH('span', { text: '発電' }), wkfH('b', { text: wkfFmt(tot.gen, 0) + ' W' }),
+      wkfH('span', { text: '消費' }), wkfH('b', { text: wkfFmt(tot.use, 0) + ' W' }), wkfH('span', { text: '電池' }), wkfH('b', { text: wkfFmt(tot.cap, 0) + ' Wh' })));
+  R.append(sec, sec2, sec3); wkfRenderLayers();
+}
+
+// ---------- マウス・タッチ ----------
+function wkfBindCanvas(cv) {
+  const pts = new Map();
+  cv.addEventListener('contextmenu', ev => ev.preventDefault());
+  cv.addEventListener('wheel', ev => { ev.preventDefault(); const r = cv.getBoundingClientRect(); wkfZoom(ev.deltaY < 0 ? 1.12 : 1 / 1.12, ev.clientX - r.left, ev.clientY - r.top); }, { passive: false });
+  const pos = ev => { const r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
+  cv.addEventListener('pointerdown', ev => {
+    if (!wkfEd) return; ev.preventDefault();
+    try { cv.setPointerCapture(ev.pointerId); } catch (e) { }
+    const p = pos(ev); pts.set(ev.pointerId, p);
+    const e = wkfEd;
+    if (pts.size === 2) { const a = [...pts.values()]; e.drag = { k: 'pinch', d0: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) || 1, s0: e.s, cx: (a[0].x + a[1].x) / 2, cy: (a[0].y + a[1].y) / 2, ox0: e.ox, oy0: e.oy }; return; }
+    if (pts.size > 2) return;
+    const w = wkfToWorld(p.x, p.y), add = ev.shiftKey || ev.ctrlKey || ev.metaKey;
+    if (ev.button === 1 || ev.button === 2 || e.space || e.tool === 'pan') { e.drag = { k: 'pan', px: p.x, py: p.y, ox: e.ox, oy: e.oy }; return; }
+    if (e.tool === 'select') {
+      const hit = wkfPick(w);
+      if (hit) {
+        if (add) wkfSelect(hit, true); else if (!e.sel.has(hit.u)) wkfSelect(hit, false);
+        const orig = {}; wkfSelParts().forEach(q => { if (wkfLayerOK(q, true)) orig[q.u] = { x: q.x, y: q.y }; });
+        e.drag = { k: 'move', sx: w.x, sy: w.y, orig: orig, moved: false, pre: wkfSnap() };
+        wkfRenderProps(); wkfBotUpdate(); wkfTopUpdate();
+      } else {
+        const base = add ? new Set(e.sel) : new Set(); if (!add) { e.sel.clear(); wkfRenderProps(); wkfBotUpdate(); wkfTopUpdate(); }
+        e.drag = { k: 'box', x0: w.x, y0: w.y, x1: w.x, y1: w.y, base: base };
+      }
+    } else if (e.tool === 'place') {
+      const st = { k: 'paint', committed: false, last: '' }; e.drag = st;
+      const key = wkfSnapV(w.x) + ',' + wkfSnapV(w.y); st.last = key; if (wkfPlaceAt(w, st)) wkfAfter();
+    } else if (e.tool === 'erase') {
+      const st = { k: 'erase', committed: false }; e.drag = st; if (wkfEraseAt(w, st)) wkfAfter();
+    }
+    wkfDraw1();
+  });
+  cv.addEventListener('pointermove', ev => {
+    if (!wkfEd) return; const e = wkfEd, p = pos(ev); if (pts.has(ev.pointerId)) pts.set(ev.pointerId, p);
+    const w = wkfToWorld(p.x, p.y); e.hover = w;
+    const d = e.drag;
+    if (d && d.k === 'pinch' && pts.size >= 2) {
+      const a = [...pts.values()], dist = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) || 1, cx = (a[0].x + a[1].x) / 2, cy = (a[0].y + a[1].y) / 2;
+      const ns = Math.max(6, Math.min(90, d.s0 * dist / d.d0)), r = ns / d.s0;
+      e.s = ns; e.ox = cx - (d.cx - d.ox0) * r; e.oy = cy - (d.cy - d.oy0) * r; wkfDraw1(); wkfBotUpdate(); return;
+    }
+    if (d) {
+      if (d.k === 'pan') { e.ox = d.ox + p.x - d.px; e.oy = d.oy + p.y - d.py; }
+      else if (d.k === 'move') {
+        const dx = wkfSnapV(w.x - d.sx), dy = wkfSnapV(w.y - d.sy);
+        if (!d.moved && (dx || dy)) { d.moved = true; e.undo.push(d.pre); if (e.undo.length > 80) e.undo.shift(); e.redo = []; e.dirty = true; }
+        if (d.moved) wkfParts().forEach(q => { const o = d.orig[q.u]; if (o) { q.x = Math.round((o.x + dx) * 100) / 100; q.y = Math.round((o.y + dy) * 100) / 100; } });
+      } else if (d.k === 'box') { d.x1 = w.x; d.y1 = w.y; }
+      else if (d.k === 'paint') { const key = wkfSnapV(w.x) + ',' + wkfSnapV(w.y); if (key !== d.last) { d.last = key; if (wkfPlaceAt(w, d)) { wkfBotUpdate(); wkfTopUpdate(); } } }
+      else if (d.k === 'erase') { if (wkfEraseAt(w, d)) { wkfBotUpdate(); wkfTopUpdate(); } }
+    }
+    wkfDraw1(); wkfBotUpdate();
+  });
+  const end = ev => {
+    if (!wkfEd) return; const e = wkfEd, d = e.drag; pts.delete(ev.pointerId);
+    if (d && d.k === 'pinch') { if (pts.size < 2) e.drag = null; return; }
+    if (d) {
+      if (d.k === 'box') {
+        const x0 = Math.min(d.x0, d.x1), x1 = Math.max(d.x0, d.x1), y0 = Math.min(d.y0, d.y1), y1 = Math.max(d.y0, d.y1);
+        if ((x1 - x0) * e.s > 3 || (y1 - y0) * e.s > 3) {
+          const sel = new Set(d.base);
+          wkfParts().forEach(p => { if (!wkfLayerOK(p, true)) return; const b = wkfEff(p); if (b.x1 >= x0 && b.x0 <= x1 && b.y1 >= y0 && b.y0 <= y1) sel.add(p.u); });
+          e.sel = sel;
+          // グループ丸ごと選ぶ
+          const gs = new Set(wkfParts().filter(p => e.sel.has(p.u) && p.g).map(p => p.g)); wkfParts().forEach(p => { if (p.g && gs.has(p.g) && wkfLayerOK(p, true)) e.sel.add(p.u); });
+        }
+      }
+      e.drag = null; wkfAfter();
+    }
+  };
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  cv.addEventListener('pointerleave', () => { if (wkfEd && !wkfEd.drag) { wkfEd.hover = null; wkfDraw1(); } });
+}
+
+// ---------- キーボード ----------
+window.addEventListener('keydown', ev => {
+  if (!wkfIsOpen) return;
+  const t = ev.target, inField = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
+  ev.stopImmediatePropagation();
+  if (inField || wkfScreen !== 'editor' || !wkfEd) return;
+  if (wkfRoot.querySelector('.wkf-modal')) return;
+  const k = ev.key, mod = ev.ctrlKey || ev.metaKey; let used = true;
+  if (k === ' ') wkfEd.space = true;
+  else if (mod && k.toLowerCase() === 'z') { ev.shiftKey ? wkfRedo() : wkfUndo(); }
+  else if (mod && k.toLowerCase() === 'y') wkfRedo();
+  else if (mod && k.toLowerCase() === 'c') wkfCopy();
+  else if (mod && k.toLowerCase() === 'x') wkfCut();
+  else if (mod && k.toLowerCase() === 'v') wkfPaste();
+  else if (mod && k.toLowerCase() === 's') wkfEdSave();
+  else if (mod && k.toLowerCase() === 'a') { wkfEd.sel = new Set(wkfParts().filter(p => wkfLayerOK(p, true)).map(p => p.u)); wkfAfter(); }
+  else if (k === 'Delete' || k === 'Backspace') wkfDelete();
+  else if (k === 'Escape') { wkfEd.sel.clear(); wkfEd.tool = 'select'; wkfAfter(); }
+  else if (k === 'ArrowLeft') wkfNudge(-1, 0); else if (k === 'ArrowRight') wkfNudge(1, 0);
+  else if (k === 'ArrowUp') wkfNudge(0, -1); else if (k === 'ArrowDown') wkfNudge(0, 1);
+  else if (!mod && k.toLowerCase() === 'r') wkfRotate();
+  else if (!mod && k.toLowerCase() === 'f') wkfFlip();
+  else if (!mod && k.toLowerCase() === 'g') { wkfEd.grid = !wkfEd.grid; wkfTopUpdate(); wkfDraw1(); }
+  else if (k === '+' || k === '=') wkfZoom(1.25); else if (k === '-') wkfZoom(1 / 1.25);
+  else used = false;
+  if (used) ev.preventDefault();
+}, true);
+window.addEventListener('keyup', ev => { if (!wkfIsOpen) return; ev.stopImmediatePropagation(); if (ev.key === ' ' && wkfEd) wkfEd.space = false; }, true);
+
+// ---------- 開く・閉じる・保存 ----------
+function wkfEdOpen(robot, isNew) {
+  wkfBuildEditor();
+  const clone = wkfSanitizeRobot(JSON.parse(JSON.stringify(robot)), { dropped: 0 });
+  clone.id = robot.id; clone.created = robot.created;
+  wkfEd = { robot: clone, isNew: !!isNew, sel: new Set(), tool: 'select', place: null, s: 28, ox: 0, oy: 0, grid: true, step: 1, snap: true, mirror: false, mode: 'front', flip: false, undo: [], redo: [], dirty: false, pal: { cat: 'all', q: '', fav: false, pick: null }, hover: null, drag: null, space: false, raf: 0 };
+  wkfShow('editor'); wkfRoot.dataset.panel = '';
+  wkfE.name.value = clone.name; wkfE.view.value = 'front'; wkfE.step.value = '1'; wkfE.q.value = ''; wkfE.favB.classList.remove('on');
+  wkfCatBar(wkfE.cats, wkfEd.pal, wkfFillPalette); wkfFillPalette();
+  requestAnimationFrame(() => { wkfFit(); wkfRenderProps(); wkfBotUpdate(); wkfTopUpdate(); });
+}
+function wkfEdSave(after) {
+  const e = wkfEd, r = e.robot;
+  const i = wkfData.robots.findIndex(x => x.id === r.id);
+  if (i < 0 && wkfData.robots.length >= wkfData.slots) { wkfToast('保存枠がいっぱいです。ガレージで削除するか枠を増やしてください', true); return false; }
+  const out = wkfSanitizeRobot(JSON.parse(JSON.stringify(r)), { dropped: 0 }); out.id = r.id; out.created = r.created; out.updated = Date.now();
+  const prev = i >= 0 ? wkfData.robots[i] : null;
+  if (i >= 0) wkfData.robots[i] = out; else wkfData.robots.push(out);
+  if (!wkfSaveData()) { if (prev) wkfData.robots[i] = prev; else wkfData.robots.pop(); wkfToast('保存できませんでした（容量の上限）。不要なロボットを削除してください', true); return false; }
+  r.updated = out.updated; e.dirty = false; e.isNew = false; wkfTopUpdate(); wkfToast('保存しました');
+  if (typeof after === 'function') after(); return true;
+}
+function wkfEdLeave() { wkfEd.raf && cancelAnimationFrame(wkfEd.raf); wkfEd = null; wkfShow('garage'); wkfRenderGarage(); }
+function wkfEdBack() {
+  const e = wkfEd;
+  if (!e.dirty && !(e.isNew && e.robot.parts.length)) { wkfEdLeave(); return; }
+  wkfModal('保存していない変更があります', b => { b.textContent = 'このまま戻ると、変更は失われます。'; },
+    [{ t: 'キャンセル' }, { t: '破棄して戻る', cls: 'dng', fn: () => { wkfEdLeave(); } }, { t: '保存して戻る', cls: 'pri', fn: () => { if (!wkfEdSave()) return false; wkfEdLeave(); } }]);
+}
+
+// ---------- 工房の入口 ----------
+function wkfCanOpen() { return typeof wkcData !== 'undefined' && wkcData.robotFactoryUnlocked === true && gameState !== 'playing' && !wkcBusy; }
+function wkfOpen() {
+  if (wkfIsOpen) return true;
+  if (!wkfCanOpen()) return false;
+  wkfIsOpen = true; wkfRoot.classList.remove('hidden'); wkfShow('garage'); wkfRenderGarage(); return true;
+}
+function wkfClose() {
+  if (!wkfIsOpen) return;
+  if (wkfEd) { wkfEd.raf && cancelAnimationFrame(wkfEd.raf); wkfEd = null; }
+  wkfRoot.querySelectorAll('.wkf-modal').forEach(m => m.remove());
+  wkfIsOpen = false; wkfRoot.classList.add('hidden'); wkfShow('');
+}
+const wkfOpenBtn = document.createElement('button');
+wkfOpenBtn.id = 'wkf-open'; wkfOpenBtn.textContent = 'ロボット工房'; wkfOpenBtn.style.display = 'none';
+wkfOpenBtn.addEventListener('click', () => { wkfOpen(); });
+document.getElementById('screen-title').appendChild(wkfOpenBtn);
+function wkfSyncBtn() { const ok = typeof wkcData !== 'undefined' && wkcData.robotFactoryUnlocked === true; const v = ok ? '' : 'none'; if (wkfOpenBtn.style.display !== v) wkfOpenBtn.style.display = v; }
+wkfSyncBtn(); setInterval(wkfSyncBtn, 500);
+
+// ステージが始まる・タイトルに戻るときは、工房を安全に閉じる（編集中の内容は自動で保存）
+function wkfAutoSaveClose() {
+  if (!wkfIsOpen) return;
+  if (wkfEd && (wkfEd.dirty || wkfEd.isNew && wkfEd.robot.parts.length)) wkfEdSave();
+  wkfClose();
+}
+const wkf26BaseStart = startGame;
+startGame = function () { wkfAutoSaveClose(); return wkf26BaseStart.apply(this, arguments); };
+const wkf26BaseBack = backToTitle;
+backToTitle = function () { wkfAutoSaveClose(); return wkf26BaseBack.apply(this, arguments); };
+
+/* SPLIT27 */
+// ============================================================
+// 秩序篇の再構成：369話 → 72話（12の律 × 6面）。
+// ・面ごとに名前・条文メモ・「掟」（敵の出方）・配色が変わる
+// ・遊び終えた分の進み具合は、同じ律の同じ位置へ引き継ぐ
+// ============================================================
+(function () {
+  const L = WKL_ORDER_LIST;
+  if (L.wko72) return;
+  const PER = 6, NR = 12;
+  const OLD_STARTS = L.starts.slice(), OLD_LEN = L.length;
+
+  const SUB = [
+    ['静かな入口', 'きしむ床板', '書記官の間', '傾いた欄干', 'ゆれる秤皿', '均衡の終点'],
+    ['針なき文字盤', '歯車の通路', '審問官の間', '止まった秒針', '振り子の吹き抜け', '正午の鐘楼'],
+    ['直線の庭', '円環の迷路', '定規の番人', '斜線の垣根', '黄金比の泉', '幾何学の中心'],
+    ['訴状の廊下', '証人の控室', '裁きの前庭', '重りの階段', '量刑の間', '天秤宮の法廷'],
+    ['映らぬ入口', '割れた姿見', 'もう一人の足跡', '反転する廊下', '万華鏡の間', '鏡の最奥'],
+    ['禁書の入口', '積み上がる棚', '封印の見張り', '焼け残った頁', '索引の迷宮', '書庫の最深部'],
+    ['星見の階段', '流れる軌道', '羅針の番人', '月の裏側', '彗星の通り道', '星辰の天頂'],
+    ['静まる前庭', '音叉の廊下', '鐘守の間', '不協和の柱', '残響の大広間', '聖堂の祭壇'],
+    ['白い入口', '消える足場', '空白の番人', '色を失う壁', '音のない回廊', '虚無の中心'],
+    ['最初の一手', '絡まる鎖', '因果の見張り', '巻き戻る廊下', '連鎖する罠', '因果の終端'],
+    ['雲上の門', '光の階段', '神域の守衛', '昇る回廊', '天蓋の間', '階梯の頂'],
+    ['絶対の門', '静寂の大広間', '玉座の護衛', '秩序の回廊', '最後の階段', '絶対秩序の玉座']
+  ];
+  const TRV = [
+    ['均衡の回廊は、入った者の歩幅を揃える造りになっている。', '床板が鳴るのは、重さを量られている合図だという。', '書記官は、通った者の名前を一字も間違えず記録する。', '欄干の傾きは、わずかな不均衡を知らせるために付けられた。', '秤皿は、善行と過失を同じ重さで量る決まりである。', '回廊の終点には、均されなかったものだけが残る。'],
+    ['文字盤に針がないのは、刻限を決めるのが人ではないからだ。', '歯車は止まっても、条文だけは進み続ける。', '審問官は、時刻を言い間違えた者を許さない。', '止まった秒針は、誰かが刻限を奪った印とされる。', '振り子は、時を量る道具であり、罪を量る道具でもある。', '正午の鐘は、一日に一度だけ、すべての嘘を揃えて鳴らす。'],
+    ['庭の道はすべて直線で、迷う者は一人もいない――はずだった。', '円環の迷路は、出口が入口と同じ場所に造られている。', '定規の番人は、曲がったものを見ると必ず正す。', '斜線の垣根は、まっすぐな者を試すために植えられた。', '黄金比の泉の水は、ちょうど良い量しか湧かない。', '庭の中心に立つと、すべての線が自分へ向かって見える。'],
+    ['訴状は、廊下の壁に最初から貼られている。', '証人の控室では、誰も本当のことを話さない決まりだ。', '前庭で裁かれるのは、まだ何もしていない者である。', '階段の重りは、一段ごとに罪の数だけ増える。', '量刑の間では、天秤が先に答えを知っている。', '天秤宮の法廷に、被告人席は一つしかない。'],
+    ['鏡の入口には、映るはずの姿がない。', '割れた姿見の破片は、それぞれ別の未来を映す。', '足跡が二つ並んでいたら、片方は自分のものではない。', '反転する廊下では、右と左の責任が入れ替わる。', '万華鏡の間は、一つの罪を千通りに見せる。', '鏡の最奥には、鏡に映らないものが住んでいる。'],
+    ['禁書は、読まれないことで禁書であり続ける。', '棚は、読み終えた本の数だけ高くなる。', '封印の見張りは、頁をめくる音にだけ反応する。', '焼け残った頁には、焼かれなかった理由が書いてある。', '索引の迷宮では、探している言葉が先に逃げる。', '書庫の最深部には、まだ書かれていない一冊がある。'],
+    ['星見の階段は、昇るほど夜が深くなる。', '軌道は、決められた道を外れることを許さない。', '羅針の番人は、北を指さない針を壊して回る。', '月の裏側の条文は、表から読むことができない。', '彗星の通り道では、秩序もしばらく遅れる。', '天頂の星は、すべての軌道の終わりに一つだけ光る。'],
+    ['前庭の静けさは、鐘が鳴る前の呼吸である。', '音叉の廊下では、少しの狂いもすぐ響いて露見する。', '鐘守は、一日に十二回だけ目を覚ます。', '不協和の柱は、調律されなかった音の墓標である。', '大広間の残響は、昔の判決をいまも繰り返している。', '祭壇の鐘が鳴るとき、すべての音が一つに揃う。'],
+    ['入口は白く、どこまでが壁か分からない。', '足場は、踏むたびに消える約束で置かれている。', '空白の番人は、何も守らないことを守っている。', '壁の色が抜けるのは、意味が失われていくからだ。', '音のない回廊では、条文さえ声に出せない。', '虚無の中心には、何もないという答えだけがある。'],
+    ['因果の一手目は、いつも小さく見える。', '鎖は、原因と結果を結ぶほど太くなる。', '見張りは、まだ起きていないことの責任を問う。', '巻き戻る廊下では、歩いた分だけ過去へ戻される。', '連鎖する罠は、一つ踏めば全部が応える。', '因果の終端では、原因と結果が同じ形をしている。'],
+    ['雲上の門は、昇った高さだけ開く。', '光の階段は、足元を照らさない代わりに、行き先を照らす。', '神域の守衛は、昇ってきた理由だけを問う。', '昇る回廊では、重力も秩序に従う。', '天蓋の間は、空そのものが天井である。', '階梯の頂に立つ者は、もう下の景色を数えない。'],
+    ['絶対の門は、開く前から答えを決めている。', '大広間の静寂は、反論を飲み込むために造られた。', '玉座の護衛は、命令がなければ瞬きもしない。', '秩序の回廊は、誰が歩いても同じ長さになる。', '最後の階段は、一段ごとに何かを置いていく。', '玉座は、座る者がいなくても秩序を保ち続ける。']
+  ];
+  // 「掟」：その面の敵の出方
+  const RULES = [
+    { id: 'calm',   n: '静寂',   d: '敵が少なめ。壁蹴りを整える面',   f: c => { c.spikeBandChance *= 0.7; c.batChance *= 0.55; c.archerChance = 0.18; c.minSpikes = 3; c.maxSpikes = 5; } },
+    { id: 'spike',  n: '針の列', d: '針の帯が多い。足場をよく見て',   f: c => { c.spikeBandChance = Math.min(0.7, c.spikeBandChance + 0.14); c.minSpikes = 5; c.maxSpikes = 7; c.movingSpikeChance *= 0.6; } },
+    { id: 'wing',   n: '翼の群れ', d: 'コウモリと鳥が多い。空に注意', f: c => { c.batChance = Math.min(0.85, c.batChance + 0.22); c.birdInterval = Math.max(100, c.birdInterval - 50); c.archerChance = 0.2; } },
+    { id: 'archer', n: '射手の影', d: '矢が多い。壁に張り付きすぎない', f: c => { c.archerChance = 0.7; c.batChance *= 0.7; } },
+    { id: 'blade',  n: '動く刃', d: '動く針が多い。タイミングが命',   f: c => { c.movingSpikeChance = Math.min(0.75, c.movingSpikeChance + 0.24); c.spikeBandChance *= 0.85; } },
+    { id: 'dense',  n: '密集',   d: '全体に敵が増える。落ち着いて',   f: c => { c.spikeBandChance = Math.min(0.68, c.spikeBandChance + 0.08); c.batChance = Math.min(0.8, c.batChance + 0.1); c.archerChance = Math.max(c.archerChance, 0.45); c.birdInterval = Math.max(110, c.birdInterval - 25); } }
+  ];
+  const HUES = [48, 215, 150, 32, 185, 275, 235, 340, 0, 355, 200, 42];
+
+  const out = [], starts = [], total = NR * PER;
+  for (let r = 0; r < NR; r++) {
+    starts.push(out.length);
+    let j = 0;
+    for (let k = 0; k < PER; k++) {
+      const i = out.length;
+      let boss = null, rule = null;
+      if (k === 2) boss = WKL_RITSU[r].word + 'の書記官';
+      else if (k === 5) boss = ({ 3: '天秤の裁定者・リブラ', 7: '調律神官・メタトロン', 11: '絶対秩序神・オルド' })[r] || (WKL_RITSU[r].word + 'の審問官');
+      else { rule = (r + j) % RULES.length; j++; }
+      const goal = i === total - 1 ? 370 : Math.round((130 + 190 * i / total + (k % 3) * 5) / 5) * 5;
+      out.push({ name: SUB[r][k], region: WKL_RITSU[r].name.replace(/^第.+?律・/, '') + '・' + WKL_RITSU[r].region.replace('秩序領域・', ''), goal: goal, boss: boss, trivia: TRV[r][k], lines: [], ritsu: r, rule: rule, k: k });
+    }
+  }
+  // 配列を入れ替える（同じ配列を使っている他の処理もそのまま新しい一覧を見る）
+  L.length = 0; out.forEach(e => L.push(e)); L.starts = starts; L.wko72 = true;
+
+  // ボスの見た目・技が登録されているか確認。足りないものは同じ律の既存ボスを写す
+  L.forEach(e => {
+    if (!e.boss || BOSS_THEMES[e.boss]) return;
+    const m = '絶対秩序神・オルド', hue = HUES[e.ritsu];
+    BOSS_THEMES[e.boss] = mkTheme(wklHsl(hue, 0.65, 0.4), wklHsl(hue, 0.85, 0.58), wklHsl((hue + 40) % 360, 0.85, 0.74), wklHsl(hue, 0.8, 0.5));
+    BOSS_SIG[e.boss] = BOSS_SIG[m]; BOSS_PATTERNS[e.boss] = BOSS_PATTERNS[m]; BOSS_MOVES[e.boss] = BOSS_MOVES[m];
+    wklOrderRank[e.boss] = 18;
+    if (WKL_CFG.highBosses.indexOf(e.boss) < 0) WKL_CFG.highBosses.push(e.boss);
+  });
+
+  // 進み具合の引き継ぎ（369話版 → 72話版）。一度だけ
+  if (!wklData.order72) {
+    const old = storyProgress.order || 0;
+    if (old > 0) {
+      let np;
+      if (old >= OLD_LEN) np = L.length;
+      else {
+        let r = 0; while (r + 1 < NR && OLD_STARTS[r + 1] <= old) r++;
+        const to = (r + 1 < NR ? OLD_STARTS[r + 1] : OLD_LEN), frac = (old - OLD_STARTS[r]) / Math.max(1, to - OLD_STARTS[r]);
+        np = Math.min(L.length - 1, starts[r] + Math.floor(frac * PER));
+      }
+      storyProgress.order = np;
+      try { localStorage.setItem('wallKickStoryProgress', JSON.stringify(storyProgress)); } catch (e) { }
+    }
+    wklData.order72 = true; wklSave();
+  }
+  if ((storyProgress.order || 0) > L.length) { storyProgress.order = L.length; try { localStorage.setItem('wallKickStoryProgress', JSON.stringify(storyProgress)); } catch (e) { } }
+
+  // ---------- 面ごとの配色と「掟」 ----------
+  const wko72Base = buildStoryConfig;
+  buildStoryConfig = function (arc, idx) {
+    const c = wko72Base.apply(this, arguments);
+    if (arc !== 'order' || !L[idx]) return c;
+    const e = L[idx], r = e.ritsu, k = e.k, h = HUES[r];
+    const lite = 0.95 - r * 0.026 - k * 0.012;          // 奥へ進むほど、少しずつ暗く
+    const sat = r === 8 ? 0.06 : 0.5;
+    c.bgTop = wklHsl(h, sat * 0.6, Math.min(0.96, lite + 0.04));
+    c.bgBottom = wklHsl((h + 20) % 360, sat, lite - 0.06);
+    c.wallColor = wklHsl(h, sat + 0.1, Math.max(0.2, lite - 0.42));
+    c.wallLight = wklHsl(h, sat + 0.2, Math.max(0.35, lite - 0.2));
+    c.wallDark = wklHsl(h, sat + 0.1, Math.max(0.1, lite - 0.58));
+    if (e.rule !== null && e.rule !== undefined) RULES[e.rule].f(c);
+    return c;
+  };
+
+  // ---------- 面の開始時に「掟」を知らせる ----------
+  const bar = document.createElement('div');
+  bar.id = 'wko-rule';
+  bar.style.cssText = 'position:absolute;left:50%;bottom:84px;transform:translateX(-50%);z-index:30;background:#FFD600;color:#1E1E24;border:3px solid #1E1E24;box-shadow:4px 4px 0 #1E1E24;border-radius:3px;padding:4px 12px;font-weight:900;font-size:13px;text-align:center;pointer-events:none;display:none;white-space:nowrap;';
+  document.getElementById('game-wrapper').appendChild(bar);
+  let barT = 0;
+  const wko72Start = startGame;
+  startGame = function () {
+    const r = wko72Start.apply(this, arguments);
+    clearTimeout(barT); bar.style.display = 'none';
+    if (gameState === 'playing' && currentDifficulty === 'story' && currentStoryArc === 'order') {
+      const e = L[currentStoryIndex];
+      if (e && e.rule !== null && e.rule !== undefined) {
+        const R = RULES[e.rule];
+        bar.textContent = '掟「' + R.n + '」― ' + R.d;
+        bar.style.display = 'block'; barT = setTimeout(() => { bar.style.display = 'none'; }, 3200);
+      }
+    }
+    return r;
+  };
+  window.WKO_RULES = RULES;
+})();
+
+/* SPLIT28 */
+// ============================================================
+// ロボット工房：テンプレート（作例）／作り方ガイド／はじめてのミッション
+// ============================================================
+(function () {
+  // ---------- 作例 ----------
+  const P = (t, x, y, o) => Object.assign({ t: t, x: x, y: y }, o || {});
+  function mirror(p) {
+    const d = WKF_PARTS[p.t], w = p.w || d.w, h = p.h || d.h, r = p.r || 0;
+    const ew = (r === 90 || r === 270) ? h : w, cx = p.x + w / 2;
+    const ncx = -cx;
+    return Object.assign({}, p, { x: ncx - w / 2, r: (360 - r) % 360, f: !p.f });
+  }
+  const pair = (p) => [p, mirror(p)];
+  const TPL = [
+    { id: 'biped', name: '二足歩行ロボット', tag: 'はじめて', lv: 1, desc: '胴体・頭・腕・脚の基本形。まずはこれを触ってみよう。',
+      build: () => [P('f01', -2, -4, { w: 4, h: 4 }), P('f18', -1, -6), P('s11', -1, -3, { c: '#34D399' }), P('p06', -1, -1),
+        ...pair(P('a01', -3, -4)), ...pair(P('a13', -3, -1)), P('l01', -2, 0), P('l01', 0, 0)] },
+    { id: 'rover', name: '車輪ローバー', tag: '乗り物', lv: 1, desc: '平らな場所を走る探査車。車輪の付け方の見本。',
+      build: () => [P('f05', -3, -2, { w: 6, h: 2 }), P('p06', -2, -2, { c: '#00E676' }), P('p02', 0, -1), P('l09', -3, 0), P('l09', 1, 0), P('l11', -0.5, 1),
+        P('r11', 2, -5), P('s01', 2, -6), P('s02', -3, -3), P('r15', 2, -3)] },
+    { id: 'tank', name: 'キャタピラ戦車', tag: '戦闘', lv: 2, desc: 'キャタピラと砲塔。回転する砲塔と砲身の組み方。',
+      build: () => [P('l13', -4, 0, { w: 8, h: 2 }), P('f05', -3, -2, { w: 6, h: 2 }), P('p06', -2, -2), P('f07', -2, -4, { w: 4, h: 2 }),
+        P('w09', 3, -4.5, { r: 90 }), P('s10', -1, -6), P('r04', -3, -2, { w: 1, h: 2, c: '#5B6472' })] },
+    { id: 'quad', name: '四足ロボット', tag: '歩行', lv: 2, desc: '脚が4本。バランスの取り方を考えながら組むのに向く。',
+      build: () => [P('f05', -3, -3, { w: 6, h: 3 }), P('p06', -2, -2), P('s11', 0, -3), P('l06', -3, 0), P('l06', -2, 0), P('l06', 1, 0), P('l06', 2, 0),
+        P('f14', 3, -4), P('s01', 4, -3), P('r11', -3, -6, { c: '#FACC15' })] },
+    { id: 'drone', name: 'ミニドローン', tag: '飛行', lv: 2, desc: 'プロペラで飛ぶ小型機。左右対称（ミラー編集）の見本。',
+      build: () => [P('f06', -1, -1, { w: 2, h: 2 }), P('p06', -1, 0), ...pair(P('j15', -4, -0.5)), ...pair(P('l16', -6, -1.5)), P('s01', -0.5, 1), P('r15', -0.5, -1.5)] },
+    { id: 'knight', name: '近接戦闘ロボ', tag: '戦闘', lv: 3, desc: '剣と盾を持つ戦士。装甲・武器・レイヤーの使い分け。',
+      build: () => [P('f01', -2, -4, { w: 4, h: 4 }), P('r04', -2, -4, { w: 4, h: 3, c: '#38BDF8' }), P('f14', -1, -6), ...pair(P('r12', -1, -8)),
+        P('p06', -1, -1), P('s11', -1, -2), ...pair(P('a01', -3, -4)), P('a13', 2, -1), P('w01', 2, -5, { c: '#E2E8F0' }), P('w08', -5, -4),
+        P('l07', -2, 0, { w: 2, h: 4 }), P('l07', 0, 0, { w: 2, h: 4 })] },
+    { id: 'worker', name: '作業ロボ（クローアーム）', tag: '作業', lv: 3, desc: 'キャタピラの上に長いアーム。物をつかむ作業用。',
+      build: () => [P('l13', -4, 0, { w: 8, h: 2 }), P('f05', -4, -3, { w: 6, h: 3 }), P('p08', -3, -2), P('p06', -1, -2), P('s12', -4, -6), P('a04', 2, -8, { c: '#FACC15' }),
+        P('j02', 2, -3), P('a15', 1.5, -10), P('r17', -4.5, -7)] },
+    { id: 'house', name: 'ブロックの家', tag: 'ブロック', lv: 1, desc: 'ブロックだけで建てた小さな家。ブロック建築の見本。',
+      build: () => {
+        const o = [];
+        for (let x = -3; x <= 2; x++) for (let y = -4; y <= -1; y++) {
+          const edge = x === -3 || x === 2 || y === -4;
+          if (!edge) continue;
+          if ((x === -1 || x === 0) && y >= -2) continue;        // 扉の穴
+          if ((x === -2 || x === 1) && y === -3) { o.push(P('b05', x, y)); continue; }   // 窓
+          o.push(P('b13', x, y));
+        }
+        for (let x = -3; x <= 2; x++) o.push(P('b14', x, -5, { c: '#E5484D' }));
+        for (let x = -2; x <= 1; x++) o.push(P('b14', x, -6, { c: '#E5484D' }));
+        o.push(P('b14', -1, -7, { c: '#E5484D' }), P('b14', 0, -7, { c: '#E5484D' }), P('b06', -1, -3), P('b06', 0, -3));
+        return o;
+      } },
+    { id: 'skeleton', name: '骨組みだけの基本形', tag: 'はじめて', lv: 1, desc: '骨格だけ。ここから好きなパーツを足して自分の機体にしよう。',
+      build: () => [P('f11', -1.5, -5, { w: 3, h: 5 }), P('f15', -0.5, -6), P('f13', -3, -5), P('f13', 1, -5), P('f13', -2, 0), P('f13', 0, 0)] }
+  ];
+  function wkfTplRobot(t) {
+    const rep = { dropped: 0 };
+    const r = wkfSanitizeRobot({ name: t.name, desc: t.desc, parts: t.build() }, rep);
+    r.id = wkfRid(); r.created = r.updated = Date.now(); r.dropped = rep.dropped;
+    return r;
+  }
+  window.WKF_TEMPLATES = TPL; window.wkfTplRobot = wkfTplRobot;
+
+  function openTemplates() {
+    wkfModal('テンプレートから作る', body => {
+      body.appendChild(wkfH('div', { style: 'font-size:12px;margin-bottom:8px;line-height:1.6', text: '好きな作例を選ぶと、コピーが新しいロボットとして開きます。自由に作り変えて、保存してください。' }));
+      const grid = wkfH('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;' });
+      TPL.forEach(t => {
+        const r = wkfTplRobot(t), st = wkfTotals(r.parts), cv = wkfH('canvas', { style: 'width:100%;height:100px;background:#FFFDF0;border:3px solid #1E1E24;border-radius:3px;' });
+        const star = '★'.repeat(t.lv) + '☆'.repeat(3 - t.lv);
+        grid.appendChild(wkfH('div', { class: 'wkf-card', style: 'padding:6px;gap:4px' }, cv,
+          wkfH('div', { class: 'nm', text: t.name }),
+          wkfH('div', { class: 'st', text: t.tag + '　むずかしさ ' + star + '\nパーツ ' + st.n + '　質量 ' + wkfFmt(st.mass, 1) + ' kg', style: 'white-space:pre-line' }),
+          wkfH('div', { class: 'st', text: t.desc }),
+          wkfH('button', { class: 'wkf-b sm pri', text: 'これで作る', onclick: e => { document.querySelectorAll('.wkf-modal').forEach(m => m.remove()); useTemplate(t); } })));
+        setTimeout(() => wkfThumb(cv, r), 0);
+      });
+      body.appendChild(grid);
+    }, [{ t: '閉じる' }]);
+    const box = wkfRoot.querySelector('.wkf-modal:last-child .wkf-mbox'); if (box) box.style.width = 'min(920px,100%)';
+  }
+  function useTemplate(t) {
+    if (wkfData.robots.length >= wkfData.slots) { wkfToast('保存枠がいっぱいです。削除するか「枠を増やす」を使ってください', true); return; }
+    const r = wkfTplRobot(t);
+    delete r.dropped;
+    wkfEdOpen(r, true);
+  }
+  window.wkfUseTemplate = useTemplate;
+
+  // ---------- 作り方ガイド ----------
+  const PAGES = [
+    { t: '1. ロボット工房とは', tpl: 'biped', lines: [
+      'ここは、自分だけのロボットを組み立てる場所です。', 'ロボットは「パーツ」を並べて作ります。パーツは9種類のカテゴリー・全168種。',
+      '作ったロボットは「ガレージ」に保存され、いつでも編集・複製できます。', 'まずは「テンプレート」から作例を開いて、触ってみるのがおすすめです。'] },
+    { t: '2. パーツを置く', lines: [
+      '① 上のバーの「配置」を押す（パーツを選ぶと自動で切り替わります）。', '② 左の一覧から置きたいパーツをクリック。カテゴリーの絞り込みや検索もできます。',
+      '③ 作業エリアをクリックすると置けます。ドラッグすると、同じパーツを連続で置けます。', '④ 置く前に、緑の枠で置かれる位置が見えます。',
+      '「スナップ」がオンだと、マス目にぴったり合います。細かく置きたいときは、間隔を0.5にするか、スナップをオフにします。'] },
+    { t: '3. 選ぶ・動かす・直す', lines: [
+      '「選択」で、パーツをクリックすると選べます。ドラッグで動かし、空いた場所をドラッグすると範囲選択できます。', 'Shift（または Ctrl / ⌘）を押しながらクリックで、複数を選べます。',
+      '右の「プロパティ」で、位置・大きさ・角度・色・材質・レイヤーを変えられます。', '「回転」「左右反転」は選んだパーツ全体に効きます。矢印キーで少しずつ動かせます。',
+      '間違えたら「元に戻す」。80回前まで戻れます。'] },
+    { t: '4. 左右対称に作る（ミラー編集）', tpl: 'drone', lines: [
+      '「ミラー編集」をオンにすると、中央の線（紫の点線）を軸に、左右対称に置けます。', '右側にパーツを1つ置くと、左側にも反対向きのパーツが同時に置かれます。',
+      '消すときも左右同時です。腕・脚・翼など、対になるパーツに便利です。', '中央線をまたぐパーツ（胴体など）は、1つだけ置かれます。'] },
+    { t: '5. ブロックで建てる', tpl: 'house', lines: [
+      'ブロックのカテゴリーは、1マスの小さな部品です。木・石・金属・ガラス・発光などがあります。', 'ブロックを選んでドラッグすると、壁や床を連続でならべて建てられます。',
+      '色は右のプロパティで変えられます。ガラスブロックは窓に、発光ブロックは明かりに。', 'ブロックだけの建物も、ロボットの装甲も作れます。'] },
+    { t: '6. レイヤーを使いこなす', lines: [
+      'パーツは9つの「レイヤー」に分かれます。背景・背面装甲・内部機構・骨格・関節・前面装甲・武器・装飾・発光。', '右の「レイヤー」で、表示・ロックの切り替えと、重なる順番の入れ替えができます。',
+      'ロックしたレイヤーは、うっかり動かしません。内部のモーターや電池が装甲に隠れたら、装甲を非表示にして作業します。',
+      '上のバーの「内部表示」にすると、装甲が薄くなって中身が見えます。「背面図」で後ろ側も確認できます。'] },
+    { t: '7. 保存・複製・設計図', lines: [
+      '「保存」でガレージに保存されます。保存していないと「保存＊」と表示されます。', 'ガレージでは、複製・名前の変更・お気に入り・削除ができます。',
+      '「書出」で、ロボットを文字列（設計図）にできます。友だちに渡したり、バックアップに使えます。', '「設計図を読み込む」で、貼り付けた設計図やファイルから、ロボットを増やせます。',
+      '保存枠は最初12個。ガレージの「枠を増やす」で、最大60個まで増やせます。'] },
+    { t: '8. キーボード操作', lines: [
+      'Ctrl（⌘）+ Z：元に戻す　／　Ctrl（⌘）+ Shift + Z（または Y）：やり直す', 'Ctrl（⌘）+ C / X / V：コピー・切り取り・貼り付け　／　Ctrl（⌘）+ A：すべて選択',
+      'Ctrl（⌘）+ S：保存　／　Delete：削除　／　Esc：選択解除', 'R：回転　／　F：左右反転　／　G：グリッド表示　／　矢印キー：少し動かす',
+      '+ / − ：拡大・縮小（マウスのホイールでもOK）　／　Space を押しながらドラッグ：画面を動かす',
+      'スマホでは、2本指で拡大・移動、タップで選択・配置ができます。'] },
+    { t: '9. 準備はOK？', tpl: 'knight', mission: true, lines: [
+      '下の「はじめてのミッション」を押すと、画面に手順が出て、できたところに印が付きます。', '胴体 → 頭 → 腕 → 脚 → 色 → 電池 → 保存、の7ステップです。',
+      'パーツ数の上限は1体あたり400個です。保存の容量は、ブラウザの保存領域で約3MBまで。'] }
+  ];
+  let gi = 0;
+  function openGuide(start) {
+    gi = start || 0;
+    const close = wkfModal('ロボット工房の作り方', body => { body.style.minHeight = '300px'; renderPage(body); }, [{ t: '閉じる' }]);
+    const box = wkfRoot.querySelector('.wkf-modal:last-child .wkf-mbox'); if (box) box.style.width = 'min(640px,100%)';
+  }
+  function renderPage(body) {
+    body.textContent = '';
+    const pg = PAGES[gi];
+    body.appendChild(wkfH('div', { style: 'font-size:11px;font-weight:900;margin-bottom:4px', text: (gi + 1) + ' / ' + PAGES.length }));
+    body.appendChild(wkfH('div', { style: 'font-size:18px;font-weight:900;margin-bottom:8px', text: pg.t }));
+    if (pg.tpl) { const t = TPL.find(x => x.id === pg.tpl), cv = wkfH('canvas', { style: 'width:100%;max-width:260px;height:120px;background:#fff;border:3px solid #1E1E24;border-radius:3px;display:block;margin:0 auto 8px;' }); body.appendChild(cv); wkfThumb(cv, wkfTplRobot(t)); }
+    const ul = wkfH('ul', { style: 'margin:0;padding-left:18px;line-height:1.8;font-size:13px' });
+    pg.lines.forEach(l => ul.appendChild(wkfH('li', { text: l })));
+    body.appendChild(ul);
+    const nav = wkfH('div', { class: 'wkf-row', style: 'margin-top:12px;justify-content:space-between' },
+      wkfH('button', { class: 'wkf-b', text: '← 前へ', disabled: gi === 0, onclick: () => { gi--; renderPage(body); } }),
+      pg.mission ? wkfH('button', { class: 'wkf-b pri', text: 'はじめてのミッションを始める', onclick: () => { document.querySelectorAll('.wkf-modal').forEach(m => m.remove()); startMission(); } }) : null,
+      wkfH('button', { class: 'wkf-b', text: '次へ →', disabled: gi === PAGES.length - 1, onclick: () => { gi++; renderPage(body); } }));
+    body.appendChild(nav);
+  }
+  window.wkfOpenGuide = openGuide;
+
+  // ---------- はじめてのミッション ----------
+  let mission = null, missionEl = null;
+  const has = (re) => wkfParts().some(p => re.test(p.t));
+  const STEPS = [
+    { t: '胴体を置く（基本フレーム）', ok: () => has(/^f(0\d|1[0-3])$/) },
+    { t: '頭を置く（f14〜f20）', ok: () => has(/^f(1[4-9]|20)$/) },
+    { t: '腕を2本置く（「ミラー編集」が便利）', ok: () => wkfParts().filter(p => /^a(0\d|1[0-2])$/.test(p.t)).length >= 2 },
+    { t: '脚を2本置く（脚・移動）', ok: () => wkfParts().filter(p => WKF_PARTS[p.t].cat === 'leg').length >= 2 },
+    { t: 'パーツを選んで色を変える（右のプロパティ）', ok: () => wkfParts().some(p => p.c.toLowerCase() !== WKF_PARTS[p.t].color.toLowerCase()) },
+    { t: '電池を置く（動力・電力）', ok: () => has(/^p0[6-7]$/) },
+    { t: '「保存」を押す', ok: () => !wkfEd.dirty && !wkfEd.isNew && wkfParts().length > 0 }
+  ];
+  function startMission() {
+    if (wkfData.robots.length >= wkfData.slots) { wkfToast('保存枠がいっぱいです。先に1つ削除してください', true); return; }
+    const r = wkfSanitizeRobot({ name: 'はじめてのロボット', parts: [] });
+    mission = { done: false }; wkfEdOpen(r, true);
+    setTimeout(updateMission, 350);
+  }
+  function updateMission() {
+    if (!mission || !wkfEd || wkfScreen !== 'editor') { if (missionEl) { missionEl.remove(); missionEl = null; } return; }
+    const mid = wkfE.mid;
+    if (!missionEl || !missionEl.isConnected) {
+      missionEl = wkfH('div', { style: 'position:absolute;right:8px;top:8px;width:230px;max-width:70%;background:#fff;border:3px solid #1E1E24;box-shadow:4px 4px 0 #1E1E24;border-radius:3px;padding:6px 8px;font-size:12px;z-index:2;' });
+      mid.appendChild(missionEl);
+    }
+    missionEl.textContent = '';
+    const done = STEPS.map(s => { let o = false; try { o = !!s.ok(); } catch (e) { } return o; });
+    const n = done.filter(Boolean).length;
+    missionEl.appendChild(wkfH('div', { style: 'font-weight:900;margin-bottom:4px;display:flex;justify-content:space-between;gap:6px' },
+      wkfH('span', { text: 'はじめてのミッション ' + n + '/' + STEPS.length }),
+      wkfH('button', { class: 'wkf-b sm', text: '×', title: 'ミッションをやめる', onclick: () => { mission = null; updateMission(); } })));
+    STEPS.forEach((s, i) => missionEl.appendChild(wkfH('div', { style: 'padding:1px 0;' + (done[i] ? 'text-decoration:line-through;opacity:.55;' : 'font-weight:900;') }, (done[i] ? '✔ ' : '□ ') + (i + 1) + '. ' + s.t)));
+    if (n === STEPS.length && !mission.done) { mission.done = true; wkfToast('ミッション完了！ 自分だけのロボットができました'); }
+  }
+  window.wkfMissionUpdate = updateMission;
+  [['wkfBotUpdate'], ['wkfTopUpdate']].forEach(([nm]) => {
+    const base = window[nm]; if (typeof base !== 'function') return;
+    window[nm] = function () { const r = base.apply(this, arguments); if (mission) updateMission(); return r; };
+  });
+  const base28Leave = wkfEdLeave;
+  wkfEdLeave = function () { mission = null; if (missionEl) { missionEl.remove(); missionEl = null; } return base28Leave.apply(this, arguments); };
+  const base28Close = wkfClose;
+  wkfClose = function () { mission = null; if (missionEl) { missionEl.remove(); missionEl = null; } return base28Close.apply(this, arguments); };
+
+  // ---------- ボタンの追加 ----------
+  const base28Garage = wkfRenderGarage;
+  wkfRenderGarage = function () {
+    base28Garage.apply(this, arguments);
+    const hd = wkfGarageEl.querySelector('.wkf-hd'); if (!hd) return;
+    const anchor = Array.from(hd.querySelectorAll('button')).find(b => b.textContent === '設計図を読み込む');
+    const b1 = wkfH('button', { class: 'wkf-b', text: 'テンプレート', onclick: openTemplates });
+    const b2 = wkfH('button', { class: 'wkf-b', text: '作り方', onclick: () => openGuide(0) });
+    if (anchor) { hd.insertBefore(b1, anchor); hd.insertBefore(b2, anchor); } else { hd.appendChild(b1); hd.appendChild(b2); }
+  };
+  const base28Build = wkfBuildEditor;
+  wkfBuildEditor = function () {
+    const first = !wkfEdBuilt;
+    base28Build.apply(this, arguments);
+    if (first) {
+      const bar = wkfEditorEl.querySelector('.wkf-bar');
+      bar.appendChild(wkfH('span', { class: 'sep' }));
+      bar.appendChild(wkfH('button', { class: 'wkf-b', text: 'ガイド', title: '作り方を見る', onclick: () => openGuide(0) }));
+      bar.appendChild(wkfH('button', { class: 'wkf-b', text: 'ミッション', title: 'はじめてのミッション（今のロボットで進める）', onclick: () => { if (!mission) { mission = { done: false }; } updateMission(); } }));
+    }
+  };
+
+  // ---------- 初めて開いたときは、ガイドを出す ----------
+  const base28Open = wkfOpen;
+  wkfOpen = function () {
+    const was = wkfIsOpen, ok = base28Open.apply(this, arguments);
+    if (ok && !was && wkcData && !wkcData.robotFactoryTutorialSeen) {
+      wkcData.robotFactoryTutorialSeen = true; try { wkcSave(); } catch (e) { }
+      setTimeout(() => openGuide(0), 250);
+    }
+    return ok;
+  };
+})();
+
+/* SPLIT29 */
+// ============================================================
+// 大型アップデート
+//  A. ロボット工房：高画質レンダリング／外部装甲／自由造形パーツ（多角形の辺数・文字・厚み・仕上げ）／撮影モード
+//  B. 相棒ロボ：作ったロボットをストーリー／練習ステージに連れていける
+//  C. 混沌篇：世界の異常（画面反転・上下逆転・傾き・歪み・色反転・斜めの断裂ズレ）
+// ============================================================
+
+// ---------------- A-1. 高画質スプライト描画 ----------------
+const WKF_FONTS = [['ゴシック', '900 {s}px "M PLUS Rounded 1c", "Hiragino Sans", sans-serif'], ['明朝', '900 {s}px "Hiragino Mincho ProN", "Yu Mincho", serif'],
+  ['等幅', '900 {s}px "SF Mono", Menlo, monospace'], ['太字ゴシック', '900 {s}px Impact, "Arial Black", sans-serif'], ['筆記体', 'italic 900 {s}px "Snell Roundhand", "Brush Script MT", cursive'], ['丸ゴ', '800 {s}px "Hiragino Maru Gothic ProN", "M PLUS Rounded 1c", sans-serif']];
+const WKF_FINISH = ['つや消し', 'メタル', '光沢', '発光'];
+const WKF_SPR = new Map();
+let wkfQDpr = Math.min(2, window.devicePixelRatio || 1);
+function wkfRng(seed) { let s = seed >>> 0; return () => { s = (Math.imul(1664525, s) + 1013904223) >>> 0; return s / 4294967296; }; }
+function wkfHash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function wkfFin(p, d) { return p.fn != null ? p.fn : (d.fn || 0); }
+function wkfLight(c, cw, ch, fin, mat, key) {
+  c.save(); c.globalCompositeOperation = 'source-atop';
+  const g = c.createLinearGradient(0, 0, cw, ch);
+  if (fin === 1) {
+    g.addColorStop(0, 'rgba(255,255,255,.55)'); g.addColorStop(.2, 'rgba(255,255,255,.06)'); g.addColorStop(.38, 'rgba(0,0,0,.2)');
+    g.addColorStop(.55, 'rgba(255,255,255,.3)'); g.addColorStop(.8, 'rgba(0,0,0,.26)'); g.addColorStop(1, 'rgba(0,0,0,.42)');
+  } else if (fin === 3) {
+    g.addColorStop(0, 'rgba(255,255,255,.35)'); g.addColorStop(.5, 'rgba(255,255,255,.12)'); g.addColorStop(1, 'rgba(255,255,255,.02)');
+  } else {
+    g.addColorStop(0, 'rgba(255,255,255,' + (fin === 2 ? .42 : .24) + ')'); g.addColorStop(.5, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(0,0,0,' + (fin === 2 ? .34 : .26) + ')');
+  }
+  c.fillStyle = g; c.fillRect(0, 0, cw, ch);
+  if (fin !== 3) { const v = c.createLinearGradient(0, 0, 0, ch); v.addColorStop(0, 'rgba(255,255,255,.1)'); v.addColorStop(.55, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.22)'); c.fillStyle = v; c.fillRect(0, 0, cw, ch); }
+  if (fin === 2) {            // 光沢：左上のハイライト
+    const r = c.createRadialGradient(cw * .3, ch * .26, 0, cw * .3, ch * .26, Math.max(cw, ch) * .42); r.addColorStop(0, 'rgba(255,255,255,.7)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = r; c.fillRect(0, 0, cw, ch);
+  }
+  if (fin === 3) {            // 発光：中心が明るい
+    const r = c.createRadialGradient(cw / 2, ch / 2, 0, cw / 2, ch / 2, Math.max(cw, ch) * .55); r.addColorStop(0, 'rgba(255,255,255,.65)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = r; c.fillRect(0, 0, cw, ch);
+  }
+  const rnd = wkfRng(wkfHash(key));
+  if (fin === 1 || mat === 'steel' || mat === 'iron' && false) {   // ブラシ仕上げ
+    c.strokeStyle = 'rgba(255,255,255,.07)'; c.lineWidth = 1; for (let y = 0; y < ch; y += 3) { c.beginPath(); c.moveTo(0, y + rnd()); c.lineTo(cw, y + rnd()); c.stroke(); }
+  }
+  if (mat === 'wood') { c.strokeStyle = 'rgba(80,40,10,.28)'; c.lineWidth = 1.2; for (let y = 2; y < ch; y += 5) { c.beginPath(); c.moveTo(0, y); c.bezierCurveTo(cw * .3, y + rnd() * 4 - 2, cw * .7, y + rnd() * 4 - 2, cw, y); c.stroke(); } }
+  if (mat === 'stone') { for (let i = 0; i < cw * ch / 60; i++) { c.fillStyle = rnd() < .5 ? 'rgba(255,255,255,.14)' : 'rgba(0,0,0,.16)'; c.fillRect(rnd() * cw, rnd() * ch, 1.6, 1.6); } }
+  if (mat === 'rubber') { c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(0, 0, cw, ch); }
+  if (mat === 'alloy') { c.fillStyle = 'rgba(255,255,255,.1)'; c.fillRect(0, 0, cw, ch); }
+  if (mat === 'glass') { c.globalCompositeOperation = 'destination-out'; c.fillStyle = 'rgba(0,0,0,.42)'; c.fillRect(0, 0, cw, ch); }
+  c.restore();
+}
+function wkfSprite(p, sq) {
+  const d = WKF_PARTS[p.t], fin = wkfFin(p, d), z = p.z != null ? p.z : (d.z || 0);
+  const key = [p.t, p.w, p.h, p.r, p.f ? 1 : 0, p.c || '', p.m || '', p.n || 0, p.ir || 0, p.tp || 0, p.tx || '', p.fo || 0, z, fin, sq].join('|');
+  let e = WKF_SPR.get(key); if (e) return e;
+  if (WKF_SPR.size > 700) WKF_SPR.clear();
+  const sw = p.r === 90 || p.r === 270, ew = sw ? p.h : p.w, eh = sw ? p.w : p.h;
+  const dz = Math.round(z * sq * 0.11), pad = Math.ceil(6 + dz + (fin === 3 ? sq * 0.5 : 0));
+  const cw = Math.ceil(ew * sq + pad * 2 + dz), ch = Math.ceil(eh * sq + pad * 2 + dz);
+  const mk = () => { const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch; return cv; };
+  const F = mk(), fc = F.getContext('2d');
+  fc.save(); fc.translate(cw / 2 - dz / 2, ch / 2 - dz / 2); if (p.r) fc.rotate(p.r * Math.PI / 180); if (p.f) fc.scale(-1, 1);
+  wkfShape(fc, d.sh, p.w * sq, p.h * sq, p.c || d.color, p); fc.restore();
+  wkfLight(fc, cw, ch, fin, p.m || 'iron', key);
+  const O = mk(), oc = O.getContext('2d');
+  if (fin === 3) {                      // 発光：外側のにじみ
+    oc.save(); oc.shadowColor = p.c || d.color; oc.shadowBlur = sq * 0.55; oc.drawImage(F, 0, 0); oc.drawImage(F, 0, 0); oc.restore();
+  }
+  if (dz > 0) {                         // 厚み：右下に側面を積む
+    const D = mk(), dc = D.getContext('2d'); dc.drawImage(F, 0, 0); dc.globalCompositeOperation = 'source-atop'; dc.fillStyle = 'rgba(15,15,25,.55)'; dc.fillRect(0, 0, cw, ch);
+    const step = Math.max(1, dz / 12);
+    oc.save(); oc.shadowColor = 'rgba(30,30,36,.35)'; oc.shadowBlur = 6; oc.shadowOffsetX = 2; oc.shadowOffsetY = 3; oc.drawImage(D, dz, dz); oc.restore();
+    for (let k = dz; k >= 1; k -= step) oc.drawImage(D, k, k);
+  } else {
+    oc.save(); oc.shadowColor = 'rgba(30,30,36,.32)'; oc.shadowBlur = 4; oc.shadowOffsetX = 1; oc.shadowOffsetY = 2; oc.drawImage(F, 0, 0); oc.restore();
+  }
+  oc.drawImage(F, 0, 0);
+  e = { cv: O, cw: cw, ch: ch, dz: dz }; WKF_SPR.set(key, e); return e;
+}
+wkfDrawPart = function (c, p, s, alpha, q) {
+  const d = WKF_PARTS[p.t]; if (!d) return;
+  const dpr = q || wkfQDpr, sq = Math.max(8, Math.round(s * dpr / 4) * 4), e = wkfSprite(p, sq), k = s * dpr / sq;
+  c.save(); c.translate((p.x + p.w / 2) * s, (p.y + p.h / 2) * s); c.scale(k, k);
+  if (alpha != null) c.globalAlpha = alpha;
+  c.drawImage(e.cv, -e.cw / 2 + e.dz / 2, -e.ch / 2 + e.dz / 2); c.restore();
+};
+
+// ---------------- A-2. 新しい形（自由造形・外部装甲） ----------------
+const WKF_SH2 = {};
+(function () {
+  const INK = '#1E1E24';
+  const base = (c, col, W, H) => { const m = Math.min(W, H); c.lineWidth = Math.max(1.5, Math.min(3, m * 0.08)); c.strokeStyle = INK; c.fillStyle = col; c.lineJoin = 'round'; return m; };
+  const lt = (col, f) => wkfShadeC(col, f);
+  const pathPoly = (c, pts) => { c.beginPath(); pts.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.closePath(); };
+  const fillStroke = (c) => { c.fill(); c.stroke(); };
+  const line = (c, x0, y0, x1, y1, col, w) => { c.save(); c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); c.restore(); };
+  const bolts = (c, W, H, m, col) => { c.fillStyle = col; const r = Math.max(1.2, m * 0.045); [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(q => { c.beginPath(); c.arc(q[0] * (W / 2 - m * 0.13), q[1] * (H / 2 - m * 0.13), r, 0, 7); c.fill(); }); };
+  const S = WKF_SH2;
+  S.poly = (c, W, H, col, p) => { const m = base(c, col, W, H), n = Math.max(3, Math.min(24, p.n || 6)), pts = []; for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + i * 2 * Math.PI / n; pts.push([Math.cos(a) * (W / 2 - 2), Math.sin(a) * (H / 2 - 2)]); } pathPoly(c, pts); fillStroke(c);
+    c.strokeStyle = lt(col, .5); c.lineWidth = 1; pts.forEach(q => { c.beginPath(); c.moveTo(0, 0); c.lineTo(q[0] * .98, q[1] * .98); c.globalAlpha = .35; c.stroke(); c.globalAlpha = 1; }); };
+  S.star = (c, W, H, col, p) => { base(c, col, W, H); const n = Math.max(3, Math.min(16, p.n || 5)), ir = p.ir || .45, pts = []; for (let i = 0; i < n * 2; i++) { const a = -Math.PI / 2 + i * Math.PI / n, r = i % 2 ? ir : 1; pts.push([Math.cos(a) * r * (W / 2 - 2), Math.sin(a) * r * (H / 2 - 2)]); } pathPoly(c, pts); fillStroke(c); };
+  S.trap = (c, W, H, col, p) => { base(c, col, W, H); const tp = p.tp != null ? p.tp : .35, tw = W / 2 * (1 - Math.max(tp, 0)), bw = W / 2 * (1 - Math.max(-tp, 0)); pathPoly(c, [[-tw, -H / 2 + 2], [tw, -H / 2 + 2], [bw, H / 2 - 2], [-bw, H / 2 - 2]]); fillStroke(c); };
+  S.ring = (c, W, H, col, p) => { base(c, col, W, H); const ir = p.ir || .6; c.beginPath(); c.ellipse(0, 0, W / 2 - 2, H / 2 - 2, 0, 0, 7); c.ellipse(0, 0, (W / 2 - 2) * ir, (H / 2 - 2) * ir, 0, 0, 7, true); c.fill('evenodd'); c.stroke(); };
+  S.arc = (c, W, H, col, p) => { base(c, col, W, H); const ir = p.ir || .6, a0 = Math.PI * .85, a1 = Math.PI * 2.15, rx = W / 2 - 2, ry = H / 2 - 2; c.beginPath(); c.ellipse(0, 0, rx, ry, 0, a0, a1); c.ellipse(0, 0, rx * ir, ry * ir, 0, a1, a0, true); c.closePath(); fillStroke(c); };
+  S.textx = (c, W, H, col, p) => { const m = Math.min(W, H), tx = (p.tx || 'A').slice(0, 8), f = WKF_FONTS[(p.fo || 0) % WKF_FONTS.length][1]; let fs = Math.min(H * .92, W * 1.7 / Math.max(1, tx.length) * 1.0); fs = Math.max(6, fs);
+    c.font = f.replace('{s}', Math.round(fs)); c.textAlign = 'center'; c.textBaseline = 'middle';
+    const mw = c.measureText(tx).width; if (mw > W - 2) { fs *= (W - 2) / mw; c.font = f.replace('{s}', Math.max(5, Math.round(fs))); }
+    c.lineJoin = 'round'; c.lineWidth = Math.max(2, m * .12); c.strokeStyle = INK; c.strokeText(tx, 0, H * .03); c.fillStyle = col; c.fillText(tx, 0, H * .03); };
+  S.gearn = (c, W, H, col, p) => { base(c, col, W, H); const n = Math.max(4, Math.min(24, p.n || 10)), ro = Math.min(W, H) / 2 - 2, ri = ro * .8, pts = []; for (let i = 0; i < n; i++) { const a0 = i * 2 * Math.PI / n, a1 = a0 + Math.PI / n * .45, a2 = a0 + Math.PI / n, a3 = a0 + Math.PI / n * 1.55; pts.push([Math.cos(a0) * ri, Math.sin(a0) * ri], [Math.cos(a0 + .05) * ro, Math.sin(a0 + .05) * ro], [Math.cos(a1 + .1) * ro, Math.sin(a1 + .1) * ro], [Math.cos(a2) * ri, Math.sin(a2) * ri]); }
+    pathPoly(c, pts); fillStroke(c); c.beginPath(); c.arc(0, 0, ri * .36, 0, 7); c.fillStyle = INK; c.fill(); c.beginPath(); c.arc(0, 0, ri * .2, 0, 7); c.fillStyle = lt(col, .4); c.fill(); };
+  S.bolt = (c, W, H, col) => { base(c, col, W, H); const x = W / 2 - 2, y = H / 2 - 2; pathPoly(c, [[x * .15, -y], [-x * .75, y * .1], [-x * .1, y * .1], [-x * .35, y], [x * .8, -y * .15], [x * .1, -y * .15]]); fillStroke(c); };
+  S.shoulder = (c, W, H, col) => { const m = base(c, col, W, H); c.beginPath(); c.moveTo(-W / 2 + 2, H / 2 - 2); c.quadraticCurveTo(-W / 2 + 2, -H / 2 + 2, 0, -H / 2 + 2); c.quadraticCurveTo(W / 2 - 2, -H / 2 + 2, W / 2 - 2, H / 2 - 2); c.closePath(); fillStroke(c);
+    for (let i = 1; i <= 2; i++) { c.beginPath(); c.moveTo(-W / 2 + 2 + i * W * .1, H / 2 - 2); c.quadraticCurveTo(-W / 2 + 2 + i * W * .1, -H / 2 + 2 + i * H * .22, 0, -H / 2 + 2 + i * H * .22); c.quadraticCurveTo(W / 2 - 2 - i * W * .1, -H / 2 + 2 + i * H * .22, W / 2 - 2 - i * W * .1, H / 2 - 2); c.strokeStyle = lt(col, -.45); c.lineWidth = 1.5; c.stroke(); }
+    c.fillStyle = INK; c.beginPath(); c.arc(0, H * .05, m * .07, 0, 7); c.fill(); };
+  S.chest = (c, W, H, col) => { const m = base(c, col, W, H); pathPoly(c, [[-W * .5 + 2, -H * .4], [-W * .18, -H * .5 + 2], [W * .18, -H * .5 + 2], [W * .5 - 2, -H * .4], [W * .42, H * .5 - 2], [-W * .42, H * .5 - 2]]); fillStroke(c);
+    line(c, 0, -H * .46, 0, H * .46, lt(col, -.5), 2); for (let i = 0; i < 3; i++) { line(c, -W * .3, H * (.05 + i * .13), -W * .1, H * (.05 + i * .13), INK, 2); line(c, W * .1, H * (.05 + i * .13), W * .3, H * (.05 + i * .13), INK, 2); }
+    c.fillStyle = lt(col, .55); c.beginPath(); c.arc(0, -H * .2, m * .09, 0, 7); c.fill(); c.stroke(); };
+  S.helm = (c, W, H, col) => { const m = base(c, col, W, H); c.beginPath(); c.moveTo(-W / 2 + 2, H / 2 - 2); c.lineTo(-W / 2 + 2, -H * .05); c.quadraticCurveTo(-W / 2 + 2, -H / 2 + 2, 0, -H / 2 + 2); c.quadraticCurveTo(W / 2 - 2, -H / 2 + 2, W / 2 - 2, -H * .05); c.lineTo(W / 2 - 2, H / 2 - 2); c.lineTo(W * .2, H / 2 - 2); c.lineTo(W * .2, H * .2); c.lineTo(-W * .2, H * .2); c.lineTo(-W * .2, H / 2 - 2); c.closePath(); fillStroke(c);
+    c.fillStyle = '#7DF9FF'; c.beginPath(); c.moveTo(-W * .36, H * .0); c.lineTo(W * .36, H * .0); c.lineTo(W * .3, H * .17); c.lineTo(-W * .3, H * .17); c.closePath(); c.fill(); c.stroke();
+    line(c, 0, -H / 2 + 2, 0, -H * .05, lt(col, -.5), 2.5); };
+  S.visor = (c, W, H, col) => { base(c, col, W, H); c.beginPath(); c.moveTo(-W / 2 + 2, 0); c.quadraticCurveTo(0, -H * .8, W / 2 - 2, 0); c.quadraticCurveTo(0, H * .6, -W / 2 + 2, 0); c.closePath(); const g = c.createLinearGradient(-W / 2, 0, W / 2, 0); g.addColorStop(0, lt(col, -.2)); g.addColorStop(.5, '#FFFFFF'); g.addColorStop(1, lt(col, -.2)); c.fillStyle = g; fillStroke(c); };
+  S.skirt = (c, W, H, col, p) => { const m = base(c, col, W, H), n = Math.max(2, Math.min(8, p.n || 4)), tp = p.tp != null ? p.tp : .0;
+    for (let i = 0; i < n; i++) { const x0 = -W / 2 + 2 + (W - 4) * i / n, x1 = -W / 2 + 2 + (W - 4) * (i + 1) / n, sh = (i - (n - 1) / 2) * (W / n) * (.18 + Math.abs(tp) * .3);
+      pathPoly(c, [[x0, -H / 2 + 2], [x1, -H / 2 + 2], [x1 + sh, H / 2 - 2], [x0 + sh, H / 2 - 2]]); fillStroke(c); } };
+  S.gaunt = (c, W, H, col, p) => { const m = base(c, col, W, H), tp = p.tp != null ? p.tp : .25, tw = W / 2 * (1 - Math.max(0, tp) * .5), bw = W / 2 * (1 - Math.max(0, -tp) * .5); pathPoly(c, [[-tw, -H / 2 + 2], [tw, -H / 2 + 2], [bw, H / 2 - 2], [-bw, H / 2 - 2]]); fillStroke(c);
+    for (let i = 1; i <= 2; i++) line(c, -W * .45, -H / 2 + H * i / 3, W * .45, -H / 2 + H * i / 3, lt(col, -.5), 2); c.fillStyle = lt(col, .5); wkfRR(c, -W * .28, H * .28, W * .56, H * .18, 2); fillStroke(c); };
+  S.fin = (c, W, H, col) => { base(c, col, W, H); pathPoly(c, [[-W * .1, -H / 2 + 2], [W / 2 - 2, -H * .1], [W * .15, H / 2 - 2], [-W / 2 + 2, H * .3]]); fillStroke(c); line(c, -W * .1, -H * .35, W * .1, H * .35, lt(col, -.5), 1.8); line(c, W * .2, -H * .1, -W * .1, H * .3, lt(col, .5), 1.3); };
+  S.horn2 = (c, W, H, col) => { base(c, col, W, H); c.beginPath(); c.moveTo(-W * .4, H / 2 - 2); c.bezierCurveTo(-W * .5, -H * .1, 0, -H * .4, W * .45, -H / 2 + 2); c.bezierCurveTo(W * .1, -H * .1, W * .35, H * .2, W * .4, H / 2 - 2); c.closePath(); fillStroke(c); };
+  S.spike2 = (c, W, H, col) => { const m = base(c, col, W, H); pathPoly(c, [[0, -H / 2 + 1], [W / 2 - 2, H * .25], [-W / 2 + 2, H * .25]]); fillStroke(c); wkfRR(c, -W / 2 + 2, H * .22, W - 4, H * .28, 2); fillStroke(c); line(c, 0, -H * .4, 0, H * .2, lt(col, .55), 1.5); };
+  S.cowl = (c, W, H, col) => { base(c, col, W, H); c.beginPath(); c.moveTo(-W / 2 + 2, 0); c.bezierCurveTo(-W * .2, -H * .7, W * .3, -H * .6, W / 2 - 2, 0); c.bezierCurveTo(W * .3, H * .6, -W * .2, H * .7, -W / 2 + 2, 0); c.closePath(); fillStroke(c); line(c, -W * .3, 0, W * .35, 0, lt(col, -.5), 1.6); line(c, -W * .1, -H * .22, W * .15, -H * .25, lt(col, .5), 1.4); };
+  S.panel = (c, W, H, col) => { const m = base(c, col, W, H); wkfRR(c, 2, 2, 0, 0, 0); c.beginPath(); c.moveTo(-W / 2 + m * .18, -H / 2 + 2); c.lineTo(W / 2 - 2, -H / 2 + 2); c.lineTo(W / 2 - 2, H / 2 - m * .18); c.lineTo(W / 2 - m * .18, H / 2 - 2); c.lineTo(-W / 2 + 2, H / 2 - 2); c.lineTo(-W / 2 + 2, -H / 2 + m * .18); c.closePath(); fillStroke(c);
+    c.strokeStyle = lt(col, -.45); c.lineWidth = 1.4; c.strokeRect(-W / 2 + m * .22, -H / 2 + m * .22, W - m * .44, H - m * .44); line(c, -W / 2 + m * .22, 0, W / 2 - m * .22, 0, lt(col, -.35), 1.2); bolts(c, W, H, m, INK); };
+  S.honey = (c, W, H, col) => { const m = base(c, col, W, H); wkfRR(c, -W / 2 + 2, -H / 2 + 2, W - 4, H - 4, m * .08); fillStroke(c); c.save(); c.clip(); c.strokeStyle = lt(col, -.5); c.lineWidth = 1.3; const r = Math.max(5, m * .2); for (let y = -H; y < H; y += r * 1.5) for (let x = -W; x < W; x += r * 1.73) { const ox = (Math.round(y / (r * 1.5)) % 2) * r * .87; c.beginPath(); for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + k * Math.PI / 3; c.lineTo(x + ox + Math.cos(a) * r * .55, y + Math.sin(a) * r * .55); } c.closePath(); c.stroke(); } c.restore(); };
+  S.carbon = (c, W, H, col) => { const m = base(c, col, W, H); wkfRR(c, -W / 2 + 2, -H / 2 + 2, W - 4, H - 4, m * .06); fillStroke(c); c.save(); c.clip(); const t = Math.max(4, m * .1); for (let y = -H / 2, i = 0; y < H / 2; y += t, i++) for (let x = -W / 2, j = 0; x < W / 2; x += t, j++) { c.fillStyle = (i + j) % 2 ? 'rgba(0,0,0,.35)' : 'rgba(255,255,255,.1)'; c.fillRect(x, y, t, t); } c.restore(); };
+  S.duct = (c, W, H, col) => { const m = base(c, col, W, H); wkfRR(c, -W / 2 + 2, -H / 2 + 2, W - 4, H - 4, m * .1); fillStroke(c); c.fillStyle = '#0B0F14'; wkfRR(c, -W * .38, -H * .3, W * .76, H * .6, 3); c.fill(); c.strokeStyle = lt(col, .3); c.lineWidth = 1.6; const n = Math.max(3, Math.round(W / (m * .28))); for (let i = 1; i < n; i++) { const x = -W * .38 + W * .76 * i / n; c.beginPath(); c.moveTo(x, -H * .3); c.lineTo(x, H * .3); c.stroke(); } };
+  S.vent = (c, W, H, col) => { const m = base(c, col, W, H); wkfRR(c, -W / 2 + 2, -H / 2 + 2, W - 4, H - 4, m * .1); fillStroke(c); c.fillStyle = INK; for (let i = 0; i < 4; i++) c.fillRect(-W * .32, -H * .34 + i * H * .2, W * .64, Math.max(1.5, H * .08)); };
+  S.strip = (c, W, H, col) => { const m = Math.min(W, H); c.fillStyle = INK; wkfRR(c, -W / 2 + 1, -H * .22, W - 2, H * .44, H * .22); c.fill(); c.fillStyle = col; wkfRR(c, -W / 2 + 3, -H * .12, W - 6, H * .24, H * .12); c.fill(); c.fillStyle = 'rgba(255,255,255,.8)'; wkfRR(c, -W / 2 + 6, -H * .08, W - 12, H * .08, H * .04); c.fill(); };
+  S.emblem = (c, W, H, col) => { const m = base(c, col, W, H); c.beginPath(); c.arc(0, 0, m / 2 - 2, 0, 7); c.fillStyle = INK; c.fill(); c.beginPath(); c.arc(0, 0, m / 2 - 2 - m * .07, 0, 7); c.fillStyle = col; c.fill(); c.fillStyle = lt(col, .6); const pts = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? .22 : .42; pts.push([Math.cos(a) * r * m, Math.sin(a) * r * m]); } pathPoly(c, pts); c.fill(); c.stroke(); };
+  S.hatch2 = (c, W, H, col) => { const m = base(c, col, W, H); wkfRR(c, -W / 2 + 2, -H / 2 + 2, W - 4, H - 4, m * .18); fillStroke(c); c.beginPath(); c.arc(0, 0, m * .26, 0, 7); c.fillStyle = lt(col, -.3); c.fill(); c.stroke(); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; line(c, 0, 0, Math.cos(a) * m * .26, Math.sin(a) * m * .26, INK, 2); } bolts(c, W, H, m, INK); };
+  S.era = (c, W, H, col) => { const m = base(c, col, W, H); wkfRR(c, -W / 2 + 2, -H / 2 + 2, W - 4, H - 4, m * .05); fillStroke(c); const n = Math.max(2, Math.round(Math.max(W, H) / (m * .5))); const nx = Math.max(2, Math.round(W / (m * .5))), ny = Math.max(2, Math.round(H / (m * .5)));
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const tw = (W - 8) / nx, th = (H - 8) / ny; c.fillStyle = lt(col, ((i + j) % 2 ? .12 : -.1)); c.strokeStyle = INK; c.lineWidth = 1.2; c.fillRect(-W / 2 + 4 + i * tw + 1, -H / 2 + 4 + j * th + 1, tw - 2, th - 2); c.strokeRect(-W / 2 + 4 + i * tw + 1, -H / 2 + 4 + j * th + 1, tw - 2, th - 2); } };
+  S.jetpack = (c, W, H, col) => { const m = base(c, col, W, H); wkfRR(c, -W / 2 + 2, -H / 2 + 2, W - 4, H * .62, m * .1); fillStroke(c); [-1, 1].forEach(sg => { c.fillStyle = '#374151'; wkfRR(c, sg * W * .2 - W * .14, H * .06, W * .28, H * .3, 3); fillStroke(c); const g = c.createLinearGradient(0, H * .36, 0, H / 2); g.addColorStop(0, '#FFF59D'); g.addColorStop(.5, '#FF9100'); g.addColorStop(1, 'rgba(255,60,0,0)'); c.fillStyle = g; pathPoly(c, [[sg * W * .2 - W * .12, H * .36], [sg * W * .2 + W * .12, H * .36], [sg * W * .2, H / 2 - 1]]); c.fill(); }); };
+  S.wingarm = (c, W, H, col, p) => { base(c, col, W, H); const n = Math.max(2, Math.min(8, p.n || 4)); for (let i = n - 1; i >= 0; i--) { const t = i / n; pathPoly(c, [[-W / 2 + 2, -H / 2 + 2 + H * t * .8], [W / 2 - 2 - W * t * .4, -H / 2 + 2 + H * t * .5], [W / 2 - 2 - W * t * .4, -H / 2 + 2 + H * (t + 1 / n) * .6], [-W / 2 + 2, -H / 2 + 2 + H * (t + 1 / n) * .85]]); c.fillStyle = lt(col, .1 - t * .3); fillStroke(c); } };
+})();
+const wkfShapeBase29 = wkfShape;
+wkfShape = function (c, sh, W, H, col, p) {
+  if (sh === 'text' || sh === 'textx') { WKF_SH2.textx(c, W, H, col, p || {}); return; }
+  const f = WKF_SH2[sh]; if (f) { f(c, W, H, col, p || {}); return; }
+  wkfShapeBase29(c, sh, W, H, col, p);
+};
+
+// ---------------- A-3. 新パーツ（自由造形・外部装甲） ----------------
+WKF_CATS.push(['custom', '自由造形'], ['armor2', '外部装甲']);
+WKF_CAT_LAYER.custom = 3; WKF_CAT_LAYER.armor2 = 5;
+const WKF_RAW2 = [
+  // cat, id, name, w, h, mass, hp, shape, color, layer, extra
+  ['custom', 'c01', '多角形', 2, 2, 2, 50, 'poly', '#8E99AB', 3, { n: 6 }],
+  ['custom', 'c02', '星形', 2, 2, 1, 30, 'star', '#FACC15', 7, { n: 5, ir: 0.45 }],
+  ['custom', 'c03', '台形', 3, 2, 3, 60, 'trap', '#97A2B5', 3, { tp: 0.35 }],
+  ['custom', 'c04', 'リング', 2, 2, 1, 30, 'ring', '#C0C8D6', 3, { ir: 0.6 }],
+  ['custom', 'c05', '円弧', 3, 3, 2, 40, 'arc', '#F97316', 3, { ir: 0.6 }],
+  ['custom', 'c06', '文字', 2, 1, 0, 5, 'textx', '#FFFFFF', 7, { tx: 'ROBO' }],
+  ['custom', 'c07', '歯車（歯数指定）', 2, 2, 3, 60, 'gearn', '#FACC15', 4, { n: 12 }],
+  ['custom', 'c08', '稲妻', 2, 3, 1, 20, 'bolt', '#FACC15', 8, { fn: 3 }],
+  ['custom', 'c09', 'ひし形', 2, 2, 2, 50, 'poly', '#38BDF8', 3, { n: 4 }],
+  ['custom', 'c10', '三角プレート', 2, 2, 2, 50, 'poly', '#E5484D', 5, { n: 3 }],
+  ['custom', 'c11', '八角ボルト', 1, 1, 1, 30, 'poly', '#6B7587', 4, { n: 8 }],
+  ['custom', 'c12', 'ネームプレート', 3, 1, 0, 5, 'textx', '#FACC15', 7, { tx: 'WALL KICK', fo: 3 }],
+  ['armor2', 'e01', '肩装甲', 3, 2, 8, 110, 'shoulder', '#5B6472', 5, { z: 2, fn: 1 }],
+  ['armor2', 'e02', '大型肩装甲', 4, 3, 14, 170, 'shoulder', '#374151', 5, { z: 3, fn: 1 }],
+  ['armor2', 'e03', '胸部装甲', 4, 3, 16, 210, 'chest', '#5B6472', 5, { z: 3, fn: 1 }],
+  ['armor2', 'e04', 'ヘルム', 3, 3, 6, 90, 'helm', '#8A94A6', 5, { z: 2, fn: 2 }],
+  ['armor2', 'e05', 'バイザー', 3, 1, 1, 30, 'visor', '#38BDF8', 8, { fn: 3 }],
+  ['armor2', 'e06', '腰装甲', 4, 2, 9, 120, 'skirt', '#5B6472', 5, { n: 4, z: 2, fn: 1 }],
+  ['armor2', 'e07', '腕部装甲', 2, 3, 7, 100, 'gaunt', '#6B7587', 5, { z: 2, fn: 1 }],
+  ['armor2', 'e08', '脚部装甲', 2, 4, 9, 130, 'gaunt', '#6B7587', 5, { tp: -0.2, z: 2, fn: 1 }],
+  ['armor2', 'e09', 'ブレードフィン', 2, 4, 4, 70, 'fin', '#C0C8D6', 5, { z: 1, fn: 1 }],
+  ['armor2', 'e10', '曲がり角', 1, 3, 1, 25, 'horn2', '#FACC15', 5, { z: 1, fn: 2 }],
+  ['armor2', 'e11', 'スパイク装甲', 1, 2, 2, 40, 'spike2', '#9AA6B8', 5, { z: 1, fn: 1 }],
+  ['armor2', 'e12', '流線カウル', 4, 2, 5, 80, 'cowl', '#E5484D', 5, { z: 2, fn: 2 }],
+  ['armor2', 'e13', '装甲パネル', 2, 2, 6, 110, 'panel', '#6F7A8C', 5, { z: 1, fn: 1 }],
+  ['armor2', 'e14', '大型パネル', 3, 3, 13, 210, 'panel', '#5B6472', 5, { z: 2, fn: 1 }],
+  ['armor2', 'e15', 'ハニカム装甲', 2, 2, 4, 120, 'honey', '#97A2B5', 5, { z: 1, fn: 1 }],
+  ['armor2', 'e16', 'カーボン外板', 2, 2, 3, 100, 'carbon', '#374151', 5, { z: 1, fn: 2 }],
+  ['armor2', 'e17', '排気ダクト', 2, 1, 2, 30, 'duct', '#6B7587', 5, { z: 1 }],
+  ['armor2', 'e18', 'ベント', 1, 1, 1, 20, 'vent', '#6B7587', 5, {}],
+  ['armor2', 'e19', 'ラインライト', 3, 1, 1, 10, 'strip', '#34D399', 8, { fn: 3, use: 1 }],
+  ['armor2', 'e20', 'エンブレム', 2, 2, 1, 20, 'emblem', '#E5484D', 7, { z: 1, fn: 2 }],
+  ['armor2', 'e21', 'ハッチ', 2, 2, 5, 90, 'hatch2', '#8A94A6', 5, { z: 1, fn: 1 }],
+  ['armor2', 'e22', '反応装甲', 2, 2, 8, 170, 'era', '#6B7587', 5, { z: 2 }],
+  ['armor2', 'e23', 'ジェットパック', 3, 3, 9, 80, 'jetpack', '#5B6472', 1, { z: 2, fn: 1, use: 8 }],
+  ['armor2', 'e24', '翼装甲', 4, 3, 6, 70, 'wingarm', '#C0C8D6', 1, { n: 4, z: 1, fn: 1 }]
+];
+WKF_RAW2.forEach(r => {
+  const d = { id: r[1], name: r[2], cat: r[0], w: r[3], h: r[4], mass: r[5], hp: r[6], sh: r[7], color: r[8], gen: 0, cap: 0, use: 0, layer: r[9] };
+  Object.assign(d, r[10] || {});
+  WKF_PARTS[d.id] = d; WKF_PART_LIST.push(d);
+});
+// 既存の「文字」パーツも、文字数・書体を変えられるように
+['r19','r20'].forEach(id => { const d = WKF_PARTS[id]; d.sh = 'textx'; d.tx = d.ic; });
+
+// パーツ設定項目（辺の数・内側の比率・傾き・文字・書体・厚み・仕上げ）を保存データに通す
+const wkfSanitizePart29 = wkfSanitizePart;
+wkfSanitizePart = function (q, rep) {
+  const p = wkfSanitizePart29.apply(this, arguments); if (!p) return p;
+  const d = WKF_PARTS[p.t];
+  if (q.n != null || d.n != null) p.n = Math.round(wkfNum(q.n, 3, 24, d.n || 6));
+  if (q.ir != null || d.ir != null) p.ir = wkfNum(q.ir, 0.1, 0.9, d.ir || 0.5, 0.05);
+  if (q.tp != null || d.tp != null) p.tp = wkfNum(q.tp, -0.8, 0.8, d.tp || 0, 0.05);
+  if (d.sh === 'text' || d.sh === 'textx') p.tx = wkfStr(q.tx, 8, d.tx || d.ic || 'A') || (d.tx || 'A');
+  if (q.fo != null) p.fo = Math.round(wkfNum(q.fo, 0, WKF_FONTS.length - 1, 0));
+  if (q.z != null || d.z != null) p.z = Math.round(wkfNum(q.z, 0, 8, d.z || 0));
+  if (q.fn != null || d.fn != null) p.fn = Math.round(wkfNum(q.fn, 0, 3, d.fn || 0));
+  return p;
+};
+const wkfNewPart29 = wkfNewPart;
+wkfNewPart = function (id, x, y) {
+  const p = wkfNewPart29.apply(this, arguments), d = WKF_PARTS[id];
+  ['n', 'ir', 'tp', 'z', 'fn'].forEach(k => { if (d[k] != null) p[k] = d[k]; });
+  if (d.sh === 'text' || d.sh === 'textx') p.tx = d.tx || d.ic || 'A';
+  return p;
+};
+const wkfPartStats29 = wkfPartStats;
+wkfPartStats = function (p) {
+  const s = wkfPartStats29.apply(this, arguments), z = p.z || 0, f = p.fn || 0;
+  const k = (p.w * p.h) / (WKF_PARTS[p.t].w * WKF_PARTS[p.t].h);
+  const mm = 1 + z * 0.1 + (f === 1 ? 0.1 : 0), hh = 1 + z * 0.12 + (f === 1 ? 0.2 : 0);
+  return { mass: s.mass * mm, hp: s.hp * hh, gen: s.gen, cap: s.cap, use: s.use + (f === 3 ? 0.4 * k : 0) };
+};
+
+// ---------------- A-4. 造形設定（プロパティ画面） ----------------
+const wkfRenderProps29 = wkfRenderProps;
+wkfRenderProps = function () {
+  wkfRenderProps29.apply(this, arguments);
+  const R = wkfE.right; if (!R || !wkfEd) return;
+  const sp = wkfSelParts(); if (sp.length !== 1) return;
+  const one = sp[0], d = WKF_PARTS[one.t], sh = d.sh;
+  const hasN = ['poly', 'star', 'gearn', 'skirt', 'wingarm'].includes(sh), hasIr = ['star', 'ring', 'arc'].includes(sh), hasTp = ['trap', 'gaunt', 'skirt'].includes(sh), hasTx = sh === 'textx';
+  const sec = wkfH('div', { class: 'wkf-sec' }); sec.appendChild(wkfH('h4', { text: '造形' }));
+  const kv = wkfH('div', { class: 'wkf-kv' }); sec.appendChild(kv);
+  const row = (k, v) => kv.append(wkfH('span', { text: k }), v);
+  const slider = (val, lo, hi, step, fmt, fn) => {
+    const box = wkfH('span', { style: 'display:flex;gap:6px;align-items:center' });
+    const r = wkfH('input', { type: 'range', min: lo, max: hi, step: step, style: 'width:90px' }); r.value = val;
+    const lab = wkfH('b', { text: fmt(val), style: 'min-width:30px;font-size:12px' });
+    r.addEventListener('input', () => { lab.textContent = fmt(+r.value); });
+    r.addEventListener('change', () => { fn(+r.value); });
+    box.append(r, lab); return box;
+  };
+  if (hasN) row(sh === 'gearn' ? '歯の数' : sh === 'star' ? '角の数' : sh === 'poly' ? '辺の数' : '枚数', slider(one.n || 6, sh === 'gearn' ? 4 : sh === 'skirt' || sh === 'wingarm' ? 2 : 3, sh === 'skirt' || sh === 'wingarm' ? 8 : 24, 1, v => v + (sh === 'poly' ? '角形' : ''), v => wkfEditSel(p => { p.n = v; })));
+  if (hasIr) row(sh === 'star' ? 'くびれ' : '穴の大きさ', slider(one.ir || .5, .1, .9, .05, v => Math.round(v * 100) + '%', v => wkfEditSel(p => { p.ir = v; })));
+  if (hasTp) row('傾き・先細り', slider(one.tp || 0, -.8, .8, .05, v => (v > 0 ? '+' : '') + Math.round(v * 100), v => wkfEditSel(p => { p.tp = v; })));
+  if (hasTx) {
+    const t = wkfH('input', { class: 'wkf-in', maxlength: 8, style: 'width:110px', placeholder: '最大8文字' }); t.value = one.tx || '';
+    t.addEventListener('change', () => wkfEditSel(p => { p.tx = (t.value || 'A').slice(0, 8); })); row('文字', t);
+    const f = wkfH('select', { class: 'wkf-sel' }); WKF_FONTS.forEach((o, i) => f.appendChild(wkfH('option', { value: i, text: o[0] }))); f.value = one.fo || 0;
+    f.addEventListener('change', () => wkfEditSel(p => { p.fo = +f.value; })); row('書体', f);
+  }
+  row('厚み', slider(one.z || 0, 0, 8, 1, v => v === 0 ? 'なし' : v, v => wkfEditSel(p => { p.z = v; })));
+  const fs = wkfH('select', { class: 'wkf-sel' }); WKF_FINISH.forEach((n, i) => fs.appendChild(wkfH('option', { value: i, text: n }))); fs.value = one.fn || 0;
+  fs.addEventListener('change', () => wkfEditSel(p => { p.fn = +fs.value; })); row('仕上げ', fs);
+  sec.appendChild(wkfH('div', { style: 'font-size:11px;line-height:1.6;margin-top:5px', text: '厚み・金属は重さと耐久に、発光は消費電力に影響します。' }));
+  R.insertBefore(sec, R.children[1] || null);
+};
+
+// ---------------- A-5. 撮影モード（床の映り込み・スポット）と画像保存 ----------------
+const wkfDrawNow29 = wkfDrawNow;
+wkfDrawNow = function () {
+  if (!wkfEd || !wkfIsOpen || wkfScreen !== 'editor' || !wkfEd.studio) { wkfDrawNow29.apply(this, arguments); return; }
+  const dpr = wkfSizeCv(); if (!dpr) return;
+  const cv = wkfE.cv, c = cv.getContext('2d'), W = cv.clientWidth, H = cv.clientHeight, e = wkfEd, s = e.s;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  wkfStudioPaint(c, W, H, e.robot, s, e.ox, e.oy, 1);
+  c.fillStyle = '#FFD600'; c.strokeStyle = '#1E1E24'; c.lineWidth = 2; c.fillRect(7, 7, 130, 20); c.strokeRect(7, 7, 130, 20); c.fillStyle = '#1E1E24'; c.font = '900 11px "M PLUS Rounded 1c", sans-serif'; c.textBaseline = 'middle'; c.textAlign = 'left'; c.fillText('撮影モード', 11, 17);
+};
+function wkfStudioPaint(c, W, H, robot, s, ox, oy, q) {
+  const g = c.createRadialGradient(W / 2, H * .35, 10, W / 2, H * .5, Math.max(W, H) * .75); g.addColorStop(0, '#3B4766'); g.addColorStop(1, '#0E1220'); c.fillStyle = g; c.fillRect(0, 0, W, H);
+  c.fillStyle = 'rgba(255,255,255,.05)'; for (let y = 0; y < H; y += 6) c.fillRect(0, y, W, 1);
+  const ps = robot.parts.filter(p => WKF_PARTS[p.t]); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  ps.forEach(p => { const b = wkfEff(p); x0 = Math.min(x0, b.x0); y0 = Math.min(y0, b.y0); x1 = Math.max(x1, b.x1); y1 = Math.max(y1, b.y1); });
+  if (!ps.length) return;
+  const floor = oy + y1 * s;
+  const spot = c.createRadialGradient(ox + (x0 + x1) / 2 * s, floor, 5, ox + (x0 + x1) / 2 * s, floor, (x1 - x0) * s * .9 + 40); spot.addColorStop(0, 'rgba(255,255,255,.28)'); spot.addColorStop(1, 'rgba(255,255,255,0)');
+  c.save(); c.translate(0, floor); c.scale(1, .22); c.translate(0, -floor); c.fillStyle = spot; c.fillRect(0, floor - 400, W, 800); c.restore();
+  const draw = (alpha) => { c.save(); c.translate(ox, oy); robot.order.forEach(l => { if (robot.layers[l] && !robot.layers[l].v) return; ps.forEach(p => { if (p.l === l) wkfDrawPart(c, p, s, alpha, q); }); }); c.restore(); };
+  c.save(); c.beginPath(); c.rect(0, floor, W, H - floor); c.clip(); c.translate(0, floor * 2); c.scale(1, -1);
+  draw(.28); c.restore();
+  const fg = c.createLinearGradient(0, floor, 0, Math.min(H, floor + 160)); fg.addColorStop(0, 'rgba(14,18,32,0)'); fg.addColorStop(1, 'rgba(14,18,32,.95)'); c.fillStyle = fg; c.fillRect(0, floor, W, H - floor);
+  c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(0, floor); c.lineTo(W, floor); c.stroke();
+  draw(1);
+  c.fillStyle = 'rgba(255,255,255,.75)'; c.font = '900 16px "M PLUS Rounded 1c", sans-serif'; c.textAlign = 'right'; c.textBaseline = 'alphabetic'; c.fillText('WALL KICK ロボット工房　' + robot.name, W - 18, H - 16);
+}
+function wkfExportPng() {
+  const e = wkfEd; if (!e || !e.robot.parts.length) { wkfToast('パーツがありません', true); return; }
+  const W = 1280, H = 720, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
+  const ps = e.robot.parts.filter(p => WKF_PARTS[p.t]); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  ps.forEach(p => { const b = wkfEff(p); x0 = Math.min(x0, b.x0); y0 = Math.min(y0, b.y0); x1 = Math.max(x1, b.x1); y1 = Math.max(y1, b.y1); });
+  const s = Math.min(60, (W - 160) / Math.max(1, x1 - x0), (H * .62) / Math.max(1, y1 - y0));
+  const ox = W / 2 - (x0 + x1) / 2 * s, oy = H * .1 + (H * .62 - (y1 - y0) * s) / 2 - y0 * s;
+  wkfStudioPaint(c, W, H, e.robot, s, ox, oy, 2);
+  cv.toBlob(b => {
+    if (!b) { wkfToast('画像を作れませんでした', true); return; }
+    const a = document.createElement('a'), url = URL.createObjectURL(b); a.href = url; a.download = (e.robot.name || 'robot').replace(/[^\w぀-ヿ一-鿿 -]/g, '') + '.png';
+    document.body.appendChild(a); a.click(); setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 500); wkfToast('画像を保存しました');
+  }, 'image/png');
+}
+const wkfBuildEditor29 = wkfBuildEditor;
+wkfBuildEditor = function () {
+  const was = wkfEdBuilt; wkfBuildEditor29.apply(this, arguments); if (was || !wkfE.view) return;
+  const bar = wkfE.view.parentNode;
+  const b1 = wkfH('button', { class: 'wkf-b', text: '撮影モード', title: '床の映り込みつきで完成品を見る', onclick: () => { wkfEd.studio = !wkfEd.studio; b1.classList.toggle('on', !!wkfEd.studio); wkfDraw1(); } });
+  const b2 = wkfH('button', { class: 'wkf-b', text: '画像保存', title: '1280×720 の画像として保存', onclick: wkfExportPng });
+  bar.append(b1, b2); wkfE.studioB = b1;
+};
+
+// ---------------- D. 画面がきつい時は、リザルトなどの全画面をスクロールできるように ----------------
+(function () {
+  const st = document.createElement('style');
+  st.textContent = '.overlay{overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;justify-content:flex-start!important}' +
+    '.overlay::before,.overlay::after{content:"";flex:0 0 0;margin:auto}' +
+    '#screen-result{padding-bottom:28px}';
+  document.head.appendChild(st);
+})();
+
+/* SPLIT30 */
+// ============================================================
+// split30：相棒ロボを「動いて戦う」ロボにする（近接・射撃・ロケット）／混沌篇をもっとカオスに／工房の撮影モードで動かせる
+// ============================================================
+
+// ---------------- 新しい武器パーツ（ロケット系） ----------------
+(function () {
+  const INK = '#1E1E24', S = WKF_SH2;
+  const rr = (c, x, y, w, h, r) => wkfRR(c, x, y, w, h, r);
+  S.rocketl = (c, W, H, col) => { const m = Math.min(W, H); c.lineWidth = 2.5; c.strokeStyle = INK; c.fillStyle = col; c.lineJoin = 'round';
+    rr(c, -W / 2 + 2, -H * .3, W * .78, H * .6, H * .22); c.fill(); c.stroke();
+    c.fillStyle = '#E5484D'; c.beginPath(); c.moveTo(W / 2 - 2, 0); c.lineTo(W * .2, -H * .24); c.lineTo(W * .2, H * .24); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = '#0B0F14'; rr(c, -W / 2 + 2, -H * .22, W * .1, H * .44, 2); c.fill();
+    c.fillStyle = '#FACC15'; c.fillRect(-W * .12, -H * .3, W * .08, H * .6); c.strokeRect(-W * .12, -H * .3, W * .08, H * .6);
+    c.fillStyle = '#374151'; rr(c, -W * .05, H * .22, W * .2, H * .26, 2); c.fill(); c.stroke(); };
+  S.pod = (c, W, H, col) => { const m = Math.min(W, H); c.lineWidth = 2.5; c.strokeStyle = INK; c.fillStyle = col; c.lineJoin = 'round';
+    rr(c, -W / 2 + 2, -H / 2 + 2, W - 4, H - 4, m * .1); c.fill(); c.stroke();
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { const x = (i - .5) * W * .46, y = (j - .5) * H * .46, r = m * .17;
+      c.fillStyle = '#0B0F14'; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); c.stroke(); c.fillStyle = '#E5484D'; c.beginPath(); c.arc(x, y, r * .55, 0, 7); c.fill(); }
+    c.fillStyle = '#FACC15'; c.fillRect(-W / 2 + 4, -2, W - 8, 4); };
+  S.bazooka = (c, W, H, col) => { const m = Math.min(W, H); c.lineWidth = 2.5; c.strokeStyle = INK; c.fillStyle = col; c.lineJoin = 'round';
+    rr(c, -W / 2 + 2, -H * .32, W - 4, H * .64, H * .3); c.fill(); c.stroke();
+    c.fillStyle = '#0B0F14'; c.beginPath(); c.ellipse(W / 2 - 3, 0, H * .12, H * .26, 0, 0, 7); c.fill(); c.stroke();
+    c.strokeStyle = '#FACC15'; c.lineWidth = 3; c.beginPath(); c.moveTo(-W * .1, -H * .3); c.lineTo(-W * .1, H * .3); c.moveTo(W * .1, -H * .3); c.lineTo(W * .1, H * .3); c.stroke();
+    c.fillStyle = '#374151'; c.strokeStyle = INK; c.lineWidth = 2; rr(c, -W * .02, H * .26, W * .1, H * .24, 2); c.fill(); c.stroke(); };
+})();
+[['w17', 'ロケットランチャー', 3, 2, 9, 70, 'rocketl', '#5B6472', 4], ['w18', 'ミサイルポッド', 2, 2, 7, 60, 'pod', '#6B7587', 3], ['w19', 'バズーカ', 4, 1, 8, 65, 'bazooka', '#374151', 3]].forEach(r => {
+  const d = { id: r[0], name: r[1], cat: 'weapon', w: r[2], h: r[3], mass: r[4], hp: r[5], sh: r[6], color: r[7], gen: 0, cap: 0, use: r[8], layer: 6 };
+  WKF_PARTS[d.id] = d; WKF_PART_LIST.push(d);
+});
+
+// ---------------- 相棒ロボ 2 ----------------
+const WKB_KEY = 'wallKickRobotBuddy';
+let wkbId = null; try { wkbId = localStorage.getItem(WKB_KEY) || null; } catch (e) { }
+const wkb = { inv: 0, charges: 0, beams: [], fx: [], x: 0, y: 0, t: 0, ab: null, shots: 0, saves: 0, kills: 0, started: false,
+  mode: 'follow', tgt: null, atk: -1, atkKind: '', atkHit: false, mT: 0, gT: 0, rT: 0, rk: [], ex: [], face: 1, mv: 0, px: 0, py: 0 };
+function wkbRobot() { return wkbId && wkfData && wkfData.robots ? (wkfData.robots.find(r => r.id === wkbId) || null) : null; }
+function wkbSetBuddy(id) { wkbId = id || null; try { if (id) localStorage.setItem(WKB_KEY, id); else localStorage.removeItem(WKB_KEY); } catch (e) { } }
+const WKB_MELEE = { blade: 1, axe: 1, spear: 1, hammer: 1, drill: 1, saw: 1, claw: 1 };
+const WKB_GUN = { barrel: 1, beam: 1, net: 1 };
+const WKB_ROCKET = { missile: 1, rocketl: 1, pod: 1, bazooka: 1 };
+// パーツの構成から、相棒としての力を決める
+function wkbAbility(r) {
+  if (!r) return null;
+  const ps = r.parts.filter(p => WKF_PARTS[p.t]); if (ps.length < 3) return { ok: false, text: 'パーツが3個以上あると相棒になれます。' };
+  const t = wkfTotals(ps);
+  let M = 0, G = 0, R = 0, SHD = 0, S = 0, MAG = 0, J = 0, L = 0, A = 0;
+  ps.forEach(p => { const d = WKF_PARTS[p.t], sh = d.sh;
+    if (WKB_MELEE[sh]) M++; else if (WKB_GUN[sh]) G++; else if (WKB_ROCKET[sh]) R += (p.w * p.h >= 5 ? 2 : 1); else if (sh === 'shield' || sh === 'field') SHD++; else if (sh === 'magnet') MAG++;
+    if (d.cat === 'sensor') S++; if (sh === 'jetpack' || sh === 'wingarm') J++; if (d.cat === 'leg') L++; if (d.cat === 'arm') A++; });
+  const P = Math.max(0.5, Math.min(1, (t.gen + t.cap * 0.05) / Math.max(1, t.use)));
+  const shield = Math.max(0, Math.min(3, Math.floor(t.hp / 260) + (SHD ? 1 : 0)));
+  const mInt = M ? Math.round(Math.max(36, 105 - 10 * M) / P) : 0, gInt = G ? Math.round(Math.max(16, 66 - 9 * G) / P) : 0, rInt = R ? Math.round(Math.max(70, 190 - 22 * R) / P) : 0;
+  const magnet = (S || MAG) ? Math.round((30 * Math.min(S, 5) + 45 * Math.min(MAG, 3)) * P) : 0;
+  const speed = 7 + (J ? 4 : 0) + Math.min(L, 4) * 0.4;
+  const f = n => (n / 60).toFixed(1) + '秒';
+  const lines = [];
+  lines.push(M ? '近接：敵に飛びかかって腕の武器で斬る（近接武器' + M + '個・' + f(mInt) + 'ごと）' : '剣・斧・槍などを付けると、敵に飛びかかって戦います');
+  if (G) lines.push('射撃：' + f(gInt) + 'ごとに近くの敵を撃つ（' + G + '門）');
+  lines.push(R ? 'ロケット：追尾して爆発、まとめて倒す（' + R + '基・' + f(rInt) + 'ごと）' : 'ロケットランチャー・ミサイルを付けると、追尾ロケットを撃ちます');
+  lines.push(magnet ? 'コイン吸引：半径' + magnet + 'px' : 'センサーや磁力装置でコインを吸い寄せます');
+  lines.push(shield ? 'みがわり：' + shield + '回（耐久' + Math.round(t.hp) + (SHD ? '・シールド' : '') + '）' : '耐久を上げるかシールドを付けると、やられそうな時に守ってくれます');
+  if (P < 1) lines.push('電力不足で能力が' + Math.round(P * 100) + '%に低下中（発電機・バッテリーを増やそう）');
+  if (!A && !L) lines.push('腕や脚を付けると、動きがもっとロボットらしくなります');
+  return { ok: true, P: P, M: M, G: G, R: R, S: S, shield: shield, mInt: mInt, gInt: gInt, rInt: rInt, magnet: magnet, speed: speed, shotInt: mInt || gInt || rInt, text: lines.join('\n') };
+}
+const WKB_MODES = { easy: 1, normal: 1, hard: 1, story: 1 };
+function wkbOn() {
+  if (!wkb.ab || !wkb.ab.ok) return false;
+  if (gameState !== 'playing' || !WKB_MODES[currentDifficulty] || wkMatch.on) return false;
+  if (currentDifficulty === 'story' && currentStoryArc === 'order') return false;
+  return true;
+}
+
+// ---- リグ：胴体・腕・脚を別々の絵にして、関節の位置を軸に動かす ----
+const wkbRigCache = new Map();
+function wkbRigKey(r, sr) { return sr + '|' + r.parts.map(p => [p.t, p.x, p.y, p.w, p.h, p.r, p.f ? 1 : 0, p.c, p.m, p.l, p.n, p.ir, p.tp, p.tx, p.fo, p.z, p.fn].join(',')).join(';'); }
+function wkbRig(r, sr) {
+  sr = Math.max(4, Math.round(sr)); const key = wkbRigKey(r, sr); let rig = wkbRigCache.get(key); if (rig) return rig;
+  const ps = r.parts.filter(p => WKF_PARTS[p.t]);
+  let X0 = 1e9, Y0 = 1e9, X1 = -1e9, Y1 = -1e9; ps.forEach(p => { const b = wkfEff(p); X0 = Math.min(X0, b.x0); Y0 = Math.min(Y0, b.y0); X1 = Math.max(X1, b.x1); Y1 = Math.max(Y1, b.y1); });
+  const cx = (X0 + X1) / 2, cy = (Y0 + Y1) / 2, kinds = { body: [], armL: [], armR: [], legL: [], legR: [] };
+  ps.forEach(p => { const d = WKF_PARTS[p.t], b = wkfEff(p), side = b.cx < cx - 0.25 ? 'L' : b.cx > cx + 0.25 ? 'R' : (p.f ? 'L' : 'R');
+    if (d.cat === 'leg') kinds['leg' + side].push(p); else if (d.cat === 'arm' || (d.cat === 'weapon' && d.sh !== 'shield' && d.sh !== 'field')) kinds['arm' + side].push(p); else kinds.body.push(p); });
+  if (!kinds.legL.length || !kinds.legR.length) { const one = kinds.legL.length ? 'legL' : 'legR'; if (kinds[one].length && !(kinds.legL.length && kinds.legR.length)) { /* 脚が片側だけ：そのまま */ } }
+  rig = { cx: cx, cy: cy, bw: X1 - X0, bh: Y1 - Y0, sr: sr, groups: [] };
+  ['legL', 'legR', 'body', 'armL', 'armR'].forEach(k => {
+    const gp = kinds[k]; if (!gp.length) return;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; gp.forEach(p => { const b = wkfEff(p); x0 = Math.min(x0, b.x0); y0 = Math.min(y0, b.y0); x1 = Math.max(x1, b.x1); y1 = Math.max(y1, b.y1); });
+    const pad = 8, cv = document.createElement('canvas'); cv.width = Math.ceil((x1 - x0) * sr) + pad * 2; cv.height = Math.ceil((y1 - y0) * sr) + pad * 2;
+    const c = cv.getContext('2d'); c.translate(pad - x0 * sr, pad - y0 * sr);
+    r.order.forEach(l => { if (r.layers[l] && !r.layers[l].v) return; gp.forEach(p => { if (p.l === l) wkfDrawPart(c, p, sr, 1, 1); }); });
+    let pvx = (x0 + x1) / 2, pvy = y0 + Math.min(1, (y1 - y0) * 0.15);
+    if (k === 'armL') pvx = x1 - Math.min(1, (x1 - x0) * 0.4); if (k === 'armR') pvx = x0 + Math.min(1, (x1 - x0) * 0.4);
+    if (k === 'legL' || k === 'legR') pvy = y0 + 0.4;
+    rig.groups.push({ k: k, cv: cv, x0: x0, y0: y0, pad: pad, pvx: pvx, pvy: pvy });
+  });
+  if (wkbRigCache.size > 40) wkbRigCache.clear(); wkbRigCache.set(key, rig); return rig;
+}
+function wkbEase(x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }
+function wkbSwing(kind, p) {
+  if (p < 0) return 0;
+  if (kind === 'fire') return 1.25 * Math.sin(Math.PI * Math.min(1, p));
+  return p < .4 ? 2.4 * wkbEase(p / .4) : p < .7 ? 2.4 - 3.0 * wkbEase((p - .4) / .3) : -0.6 * (1 - wkbEase((p - .7) / .3));
+}
+// c の原点＝ロボットの中心、gs＝1マスの大きさ(px)。pose: {t, mv, atk(0〜1/-1), kind}
+function wkbRigDraw(c, rig, gs, pose) {
+  const k = gs / rig.sr, t = pose.t || 0, mv = pose.mv || 0, bob = Math.sin(t * 0.09) * gs * 0.12 + Math.abs(Math.sin(t * 0.3)) * gs * 0.12 * mv;
+  c.save(); c.translate(0, bob);
+  const one = rig.groups.filter(g => g.k[0] === 'l').length === 1;
+  rig.groups.forEach(g => {
+    let ang = 0;
+    if (g.k === 'legL') ang = (one ? 0.05 : 1) * Math.sin(t * 0.3) * (0.1 + 0.45 * mv);
+    else if (g.k === 'legR') ang = (one ? 0.05 : 1) * -Math.sin(t * 0.3) * (0.1 + 0.45 * mv);
+    else if (g.k === 'armL') ang = Math.sin(t * 0.07 + 1) * 0.07 + wkbSwing(pose.kind, pose.atk);
+    else if (g.k === 'armR') ang = Math.sin(t * 0.07) * 0.07 - wkbSwing(pose.kind, pose.atk);
+    if (g.k === 'armR' && pose.kind !== 'fire') { /* 右腕は外向きに */ }
+    c.save(); c.translate((g.pvx - rig.cx) * gs, (g.pvy - rig.cy) * gs); c.rotate(ang); c.scale(k, k);
+    c.drawImage(g.cv, -((g.pvx - g.x0) * rig.sr + g.pad), -((g.pvy - g.y0) * rig.sr + g.pad)); c.restore();
+  });
+  c.restore();
+}
+function wkbReset() {
+  const r = wkbRobot(); wkb.ab = r ? wkbAbility(r) : null; wkb.inv = 0; wkb.beams.length = 0; wkb.fx.length = 0; wkb.rk.length = 0; wkb.ex.length = 0; wkb.t = 0; wkb.shots = 0; wkb.saves = 0; wkb.kills = 0;
+  wkb.charges = wkb.ab && wkb.ab.ok ? wkb.ab.shield : 0; wkb.started = false; wkb.mode = 'follow'; wkb.tgt = null; wkb.atk = -1; wkb.mT = 40; wkb.gT = 50; wkb.rT = 70; wkb.mv = 0;
+}
+function wkbRescue() {
+  player.clashState = null; player.vy = JUMP_VY; player.lockoutTimer = 0; player.airJumpAvailable = true;
+  if (player.y - cameraY > canvas.height * 0.8) player.y = cameraY + canvas.height * 0.55;
+}
+function wkbKill(arr, o, color) {
+  const i = arr.indexOf(o); if (i < 0) return false; arr.splice(i, 1); wkb.kills++;
+  playSound('batKill'); spawnParticles(o.x, o.y, color || '#38BDF8', 14, false); return true;
+}
+function wkbEnemies(x, y, rad) {
+  const out = []; bats.forEach(b => { if ((b.x - x) ** 2 + (b.y - y) ** 2 < rad * rad) out.push({ k: 'bat', o: b }); });
+  birds.forEach(b => { if (b.z >= 0.3 && b.z <= 1.08 && (b.x - x) ** 2 + (b.y - y) ** 2 < rad * rad) out.push({ k: 'bird', o: b }); });
+  return out;
+}
+function wkbNearest(x, y, rad) { let best = null, bd = rad * rad; wkbEnemies(x, y, rad).forEach(e => { const d = (e.o.x - x) ** 2 + (e.o.y - y) ** 2; if (d < bd) { bd = d; best = e; } }); return best; }
+function wkbKillObj(e, col) { return wkbKill(e.k === 'bat' ? bats : birds, e.o, col); }
+function wkbExplode(x, y, rad) {
+  wkb.ex.push({ x: x, y: y, t: 22, r: rad }); shakeTime = Math.max(shakeTime, 6); spawnParticles(x, y, '#FF9100', 22, false); spawnParticles(x, y, '#FFF59D', 10, false);
+  wkbEnemies(x, y, rad).forEach(e => wkbKillObj(e, '#FF9100'));
+}
+const wkbBaseUpdate = update;
+update = function () {
+  const r = wkbBaseUpdate.apply(this, arguments);
+  if (!wkbOn()) return r;
+  const ab = wkb.ab, pcx = player.x + player.size / 2, pcy = player.y + player.size / 2;
+  if (!wkb.started) { wkb.started = true; wkb.x = player.x; wkb.y = player.y - 24; }
+  wkb.t++; if (wkb.inv > 0) { wkb.inv--; if (player.y - cameraY > canvas.height - 30) wkbRescue(); }
+  // コイン吸引
+  if (ab.magnet) coins.forEach(c => { if (c.collected) return; const dx = pcx - c.x, dy = pcy - c.y, d = Math.hypot(dx, dy); if (d < ab.magnet && d > 1) { const k = Math.min(1, 0.14 + (1 - d / ab.magnet) * 0.2); c.x += dx * k; c.y += dy * k; } });
+  // 攻撃アニメ
+  if (wkb.atk >= 0) { wkb.atk += wkb.atkKind === 'fire' ? 1 / 16 : 1 / 26; if (!wkb.atkHit && wkb.atkKind !== 'fire' && wkb.atk >= 0.55) { wkb.atkHit = true; const hs = wkbEnemies(wkb.x + wkb.face * 14, wkb.y, 62); hs.forEach(e => wkbKillObj(e, '#FFFFFF')); if (hs.length) { shakeTime = Math.max(shakeTime, 5); wkb.fx.push({ t: 22, txt: 'ズバッ！', x: wkb.x, y: wkb.y - 30 }); } } if (wkb.atk >= 1) { wkb.atk = -1; wkb.mode = 'follow'; wkb.tgt = null; } }
+  wkb.mT--; wkb.gT--; wkb.rT--;
+  // 行き先
+  let tx = pcx + (pcx < canvas.width / 2 ? 34 : -34), ty = pcy - 30 + Math.sin(wkb.t * 0.07) * 4, sp = 0.1;
+  if (wkb.mode === 'lunge') {
+    const e = wkb.tgt; if (!e || (e.k === 'bat' ? bats : birds).indexOf(e.o) < 0 || Math.hypot(e.o.x - pcx, e.o.y - pcy) > 300) { wkb.mode = 'follow'; wkb.tgt = null; }
+    else { const dx = e.o.x - wkb.x, dy = e.o.y - wkb.y, d = Math.hypot(dx, dy) || 1; wkb.face = dx >= 0 ? 1 : -1;
+      if (d < 38) { wkb.mode = 'strike'; wkb.atk = 0; wkb.atkKind = 'swing'; wkb.atkHit = false; wkb.mT = ab.mInt; wkb.shots++; }
+      else { const v = Math.min(d, ab.speed + 3); wkb.x += dx / d * v; wkb.y += dy / d * v; wkb.mv = 1; } }
+  } else if (wkb.mode === 'strike') { /* その場で振り下ろし */ }
+  if (wkb.mode === 'follow') {
+    const px0 = wkb.x, py0 = wkb.y; wkb.x += (tx - wkb.x) * sp; wkb.y += (ty - wkb.y) * sp; wkb.mv = Math.min(1, Math.hypot(wkb.x - px0, wkb.y - py0) / 3);
+    if (Math.abs(tx - wkb.x) > 2) wkb.face = tx > wkb.x ? 1 : -1;
+    if (ab.M && wkb.mT <= 0 && wkb.atk < 0) { const e = wkbNearest(pcx, pcy, 190); if (e) { wkb.mode = 'lunge'; wkb.tgt = e; } else wkb.mT = 8; }
+  } else if (wkb.mode === 'strike') wkb.mv = 0;
+  // 射撃
+  if (ab.G && wkb.gT <= 0) { const e = wkbNearest(wkb.x, wkb.y, 260); if (e) { wkb.gT = ab.gInt; wkb.shots++; wkb.beams.push({ x0: wkb.x, y0: wkb.y - 4, x1: e.o.x, y1: e.o.y, t: 8 }); wkbKillObj(e, '#7DF9FF'); wkb.face = e.o.x >= wkb.x ? 1 : -1; } else wkb.gT = 8; }
+  // ロケット
+  if (ab.R && wkb.rT <= 0 && wkb.atk < 0) {
+    const e = wkbNearest(pcx, pcy - 40, 440);
+    if (e) { wkb.rT = ab.rInt; wkb.shots++; wkb.atk = 0; wkb.atkKind = 'fire'; wkb.atkHit = true; wkb.face = e.o.x >= wkb.x ? 1 : -1;
+      const n = Math.min(3, 1 + Math.floor(ab.R / 3));
+      for (let i = 0; i < n; i++) wkb.rk.push({ x: wkb.x + wkb.face * 8, y: wkb.y - 8, vx: wkb.face * 2 + (i - (n - 1) / 2) * 3, vy: -4 - i, tgt: e.o, k: e.k, life: 150, a: 0, delay: i * 6 });
+      playSound('hit'); } else wkb.rT = 10;
+  }
+  for (let i = wkb.rk.length - 1; i >= 0; i--) {
+    const q = wkb.rk[i]; if (q.delay > 0) { q.delay--; continue; } q.life--;
+    const arr = q.k === 'bat' ? bats : birds, alive = arr.indexOf(q.tgt) >= 0; let tg = alive ? q.tgt : null;
+    if (!tg) { const e = wkbNearest(q.x, q.y, 300); if (e) { tg = e.o; q.tgt = e.o; q.k = e.k; } }
+    const sp2 = 7.5; let dx = tg ? tg.x - q.x : q.vx, dy = tg ? tg.y - q.y : q.vy - 1, d = Math.hypot(dx, dy) || 1;
+    q.vx += (dx / d * sp2 - q.vx) * 0.14; q.vy += (dy / d * sp2 - q.vy) * 0.14; q.x += q.vx; q.y += q.vy; q.a = Math.atan2(q.vy, q.vx);
+    spawnParticles(q.x - q.vx, q.y - q.vy, Math.random() < .5 ? '#FF9100' : '#CBD5E1', 1, false);
+    if ((tg && Math.hypot(tg.x - q.x, tg.y - q.y) < 26) || q.life <= 0) { wkbExplode(q.x, q.y, 70 + Math.min(40, ab.R * 8)); wkb.rk.splice(i, 1); }
+  }
+  return r;
+};
+const wkbBaseResult = showResult;
+showResult = function (isClear) {
+  if (!isClear && wkbOn()) {
+    if (wkb.inv > 0) { wkbRescue(); return; }
+    if (wkb.charges > 0) {
+      wkb.charges--; wkb.saves++; wkb.inv = 110; shakeTime = 10; wkbRescue();
+      spawnParticles(player.x + player.size / 2, player.y + player.size / 2, '#38BDF8', 26, false);
+      wkb.fx.push({ t: 40, txt: 'ロボが守った！ 残り' + wkb.charges });
+      return;
+    }
+  }
+  return wkbBaseResult.apply(this, arguments);
+};
+const wkbBaseDraw = draw;
+draw = function () {
+  wkbBaseDraw.apply(this, arguments);
+  if (!wkbOn() || !wkb.started) return;
+  const r = wkbRobot(); if (!r) return;
+  if (!wkb.rig || wkb.rigId !== r.id + ':' + r.updated + ':' + r.parts.length) { const rig0 = wkbRig(r, 22); wkb.sc = 54 / Math.max(rig0.bw, rig0.bh, 4); wkb.rig = wkbRig(r, Math.min(48, Math.max(10, wkb.sc * 2))); wkb.rigId = r.id + ':' + r.updated + ':' + r.parts.length; }
+  const sc = wkb.sc, rig = wkb.rig, sy = wkb.y - cameraY;
+  ctx.save();
+  wkb.beams = wkb.beams.filter(b => b.t > 0);
+  wkb.beams.forEach(b => { ctx.globalAlpha = b.t / 8; ctx.strokeStyle = '#7DF9FF'; ctx.lineWidth = 3; ctx.shadowColor = '#38BDF8'; ctx.shadowBlur = 10; ctx.beginPath(); ctx.moveTo(b.x0, b.y0 - cameraY); ctx.lineTo(b.x1, b.y1 - cameraY); ctx.stroke(); b.t--; });
+  ctx.shadowBlur = 0;
+  // ロケット
+  wkb.rk.forEach(q => { if (q.delay > 0) return; ctx.save(); ctx.translate(q.x, q.y - cameraY); ctx.rotate(q.a); ctx.fillStyle = '#FF9100'; ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(-16 - Math.random() * 6, -3); ctx.lineTo(-16 - Math.random() * 6, 3); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#F8FAFC'; ctx.strokeStyle = '#1E1E24'; ctx.lineWidth = 1.5; ctx.fillRect(-7, -3, 12, 6); ctx.strokeRect(-7, -3, 12, 6); ctx.fillStyle = '#E5484D'; ctx.beginPath(); ctx.moveTo(5, -3); ctx.lineTo(10, 0); ctx.lineTo(5, 3); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); });
+  // 爆発
+  wkb.ex = wkb.ex.filter(e => e.t > 0);
+  wkb.ex.forEach(e => { const p = 1 - e.t / 22; ctx.globalAlpha = 1 - p; ctx.fillStyle = '#FFF59D'; ctx.beginPath(); ctx.arc(e.x, e.y - cameraY, e.r * (0.3 + p * 0.7), 0, 7); ctx.fill(); ctx.strokeStyle = '#FF3B00'; ctx.lineWidth = 6 * (1 - p) + 1; ctx.stroke(); e.t--; });
+  ctx.globalAlpha = 1;
+  // 本体
+  ctx.globalAlpha = wkb.inv > 0 && Math.floor(wkb.t / 3) % 2 ? 0.5 : 1;
+  ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(wkb.x, sy + 30, 14, 3.5, 0, 0, 7); ctx.fill();
+  if (wkb.inv > 0) { ctx.strokeStyle = 'rgba(125,249,255,.85)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(player.x + player.size / 2, player.y + player.size / 2 - cameraY, 26, 0, 7); ctx.stroke(); }
+  ctx.save(); ctx.translate(wkb.x, sy); ctx.scale(wkb.face, 1);
+  wkbRigDraw(ctx, rig, sc, { t: wkb.t, mv: wkb.mv, atk: wkb.atk, kind: wkb.atkKind }); ctx.restore();
+  ctx.globalAlpha = 1;
+  wkb.fx = wkb.fx.filter(f => f.t > 0);
+  wkb.fx.forEach(f => { if (f.x != null) { ctx.globalAlpha = Math.min(1, f.t / 8); ctx.fillStyle = '#FFD600'; ctx.strokeStyle = '#1E1E24'; ctx.lineWidth = 4; ctx.font = '900 18px "M PLUS Rounded 1c", sans-serif'; ctx.textAlign = 'center'; ctx.strokeText(f.txt, f.x, f.y - cameraY - (22 - f.t)); ctx.fillText(f.txt, f.x, f.y - cameraY - (22 - f.t)); f.t--; return; }
+    ctx.globalAlpha = Math.min(1, f.t / 12); ctx.fillStyle = '#1E1E24'; ctx.fillRect(canvas.width / 2 - 80, 120 - (40 - f.t) * 0.5, 160, 22); ctx.fillStyle = '#7DF9FF'; ctx.font = '900 12px "M PLUS Rounded 1c", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(f.txt, canvas.width / 2, 131 - (40 - f.t) * 0.5); f.t--; });
+  ctx.globalAlpha = 1; ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const bx = 8, by = canvas.height - 30; ctx.fillStyle = '#1E1E24'; ctx.fillRect(bx, by, 76, 22); ctx.fillStyle = '#FFD600'; ctx.fillRect(bx + 2, by + 2, 72, 18);
+  ctx.fillStyle = '#1E1E24'; ctx.font = '900 11px "M PLUS Rounded 1c", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('ロボ ' + '◆'.repeat(wkb.charges) + '◇'.repeat(Math.max(0, wkb.ab.shield - wkb.charges)), bx + 6, by + 11);
+  ctx.restore();
+};
+const wkbBaseStart = startGame;
+startGame = function () { wkbReset(); return wkbBaseStart.apply(this, arguments); };
+
+// ガレージのカード：相棒にする＋能力の説明
+const wkfFillGarage30 = wkfFillGarage;
+wkfFillGarage = function (grid) {
+  wkfFillGarage30.apply(this, arguments);
+  const cards = grid.querySelectorAll('.wkf-card'); if (!cards.length) return;
+  const list = wkfData.robots.filter(r => !wkfGq || r.name.indexOf(wkfGq) >= 0).sort((a, b) => (b.fav - a.fav) || (b.updated - a.updated));
+  cards.forEach((card, i) => {
+    const r = list[i]; if (!r) return; const row = card.querySelector('.wkf-row'); if (!row) return;
+    const ab = wkbAbility(r), on = wkbId === r.id;
+    const b = wkfH('button', { class: 'wkf-b sm' + (on ? ' on' : ' pri'), text: on ? '相棒中 ✔' : '相棒にする', onclick: () => {
+      if (on) { wkbSetBuddy(null); wkfToast('相棒をはずしました'); } else { if (!ab.ok) { wkfToast(ab.text, true); return; } wkbSetBuddy(r.id); wkfToast('「' + r.name + '」がWALL KICKの相棒になりました'); }
+      wkfRenderGarage();
+    } });
+    row.appendChild(b);
+    card.insertBefore(wkfH('div', { class: 'st', style: 'white-space:pre-line;font-size:11px;margin-top:4px;border-top:2px dashed #CFC8A4;padding-top:4px', text: (on ? '【相棒】\n' : '') + ab.text }), row);
+  });
+};
+
+// ---------------- 工房：撮影モードで一体のロボットとして動かす ----------------
+// 腕・脚・武器が関節を軸に動き、近接の振り下ろしやロケット発射を試せます。
+wkfStudioPaint = function (c, W, H, robot, s, ox, oy, q, pose) {
+  const g = c.createRadialGradient(W / 2, H * .35, 10, W / 2, H * .5, Math.max(W, H) * .75); g.addColorStop(0, '#3B4766'); g.addColorStop(1, '#0E1220'); c.fillStyle = g; c.fillRect(0, 0, W, H);
+  c.fillStyle = 'rgba(255,255,255,.05)'; for (let y = 0; y < H; y += 6) c.fillRect(0, y, W, 1);
+  const ps = robot.parts.filter(p => WKF_PARTS[p.t]); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  ps.forEach(p => { const b = wkfEff(p); x0 = Math.min(x0, b.x0); y0 = Math.min(y0, b.y0); x1 = Math.max(x1, b.x1); y1 = Math.max(y1, b.y1); });
+  if (!ps.length) return;
+  const floor = oy + y1 * s, mid = ox + (x0 + x1) / 2 * s, my = oy + (y0 + y1) / 2 * s;
+  const spot = c.createRadialGradient(mid, floor, 5, mid, floor, (x1 - x0) * s * .9 + 40); spot.addColorStop(0, 'rgba(255,255,255,.28)'); spot.addColorStop(1, 'rgba(255,255,255,0)');
+  c.save(); c.translate(0, floor); c.scale(1, .22); c.translate(0, -floor); c.fillStyle = spot; c.fillRect(0, floor - 400, W, 800); c.restore();
+  let rig = null; if (pose) rig = wkbRig(robot, Math.min(64, Math.max(8, s * (q || 1))));
+  const draw = (alpha) => { c.save(); c.globalAlpha = alpha;
+    if (rig) { c.translate(mid, my); c.scale(pose.face || 1, 1); wkbRigDraw(c, rig, s, pose); }
+    else { c.translate(ox, oy); robot.order.forEach(l => { if (robot.layers[l] && !robot.layers[l].v) return; ps.forEach(p => { if (p.l === l) wkfDrawPart(c, p, s, 1, q); }); }); }
+    c.restore(); };
+  c.save(); c.beginPath(); c.rect(0, floor, W, H - floor); c.clip(); c.translate(0, floor * 2); c.scale(1, -1); draw(.28); c.restore();
+  const fg = c.createLinearGradient(0, floor, 0, Math.min(H, floor + 160)); fg.addColorStop(0, 'rgba(14,18,32,0)'); fg.addColorStop(1, 'rgba(14,18,32,.95)'); c.fillStyle = fg; c.fillRect(0, floor, W, H - floor);
+  c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(0, floor); c.lineTo(W, floor); c.stroke();
+  draw(1);
+  if (pose && pose.demo) { // ロケットと的
+    const d = pose.demo; c.save();
+    d.tg.forEach(t => { c.fillStyle = t.hit ? 'rgba(255,255,255,.1)' : '#E5484D'; c.strokeStyle = '#FFF'; c.lineWidth = 3; c.beginPath(); c.arc(t.x, t.y, 14, 0, 7); c.fill(); c.stroke(); c.beginPath(); c.arc(t.x, t.y, 6, 0, 7); c.stroke(); });
+    d.rk.forEach(r => { c.save(); c.translate(r.x, r.y); c.rotate(r.a); c.fillStyle = '#FF9100'; c.beginPath(); c.moveTo(-6, 0); c.lineTo(-18 - Math.random() * 8, -3); c.lineTo(-18 - Math.random() * 8, 3); c.fill(); c.fillStyle = '#F8FAFC'; c.fillRect(-7, -3, 13, 6); c.fillStyle = '#E5484D'; c.beginPath(); c.moveTo(6, -3); c.lineTo(12, 0); c.lineTo(6, 3); c.fill(); c.restore(); });
+    d.ex.forEach(e => { const p = 1 - e.t / 20; c.globalAlpha = 1 - p; c.fillStyle = '#FFF59D'; c.beginPath(); c.arc(e.x, e.y, 60 * (.3 + p * .7), 0, 7); c.fill(); c.strokeStyle = '#FF3B00'; c.lineWidth = 5 * (1 - p) + 1; c.stroke(); }); c.restore();
+  }
+  c.fillStyle = 'rgba(255,255,255,.75)'; c.font = '900 16px "M PLUS Rounded 1c", sans-serif'; c.textAlign = 'right'; c.textBaseline = 'alphabetic'; c.fillText('WALL KICK ロボット工房　' + robot.name, W - 18, H - 16);
+};
+const wkfDrawNow30 = wkfDrawNow;
+let wkfStudioRaf = 0;
+wkfDrawNow = function () {
+  if (!wkfEd || !wkfIsOpen || wkfScreen !== 'editor' || !wkfEd.studio) { wkfDrawNow30.apply(this, arguments); return; }
+  const dpr = wkfSizeCv(); if (!dpr) return;
+  const cv = wkfE.cv, c = cv.getContext('2d'), W = cv.clientWidth, H = cv.clientHeight, e = wkfEd, st = e.stu || (e.stu = { t: 0, atk: -1, kind: '', next: 70, mv: 0, face: 1, demo: { rk: [], ex: [], tg: [] }, ab: null, n: 0 });
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const robot = e.robot; if (!st.n || st.n !== robot.parts.length || (st.t % 60) === 0) { st.ab = wkbAbility(robot); st.n = robot.parts.length; }
+  st.t++; const ab = st.ab && st.ab.ok ? st.ab : { M: 0, R: 0, G: 0 };
+  st.mv = st.mode === 'walk' ? Math.min(1, st.mv + .08) : Math.max(0, st.mv - .08);
+  if (st.atk >= 0) { st.atk += st.kind === 'fire' ? 1 / 22 : 1 / 30; if (st.atk >= 1) { st.atk = -1; st.mode = ''; } }
+  if (st.t >= st.next && st.atk < 0) {
+    const pick = st.t % 3; st.next = st.t + 110;
+    if (ab.R && pick !== 1) { st.atk = 0; st.kind = 'fire'; st.fireT = 6; }
+    else if (ab.M || pick === 1) { st.atk = 0; st.kind = 'swing'; }
+    else { st.mode = 'walk'; st.next = st.t + 80; }
+    if (!st.mode && Math.random() < .4) st.mode = 'walk';
+  }
+  if (st.mode === 'walk' && st.atk < 0 && st.t > st.next - 60) st.mode = '';
+  // ロケット
+  const demo = st.demo, ps = robot.parts, s = e.s;
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; ps.forEach(p => { if (!WKF_PARTS[p.t]) return; const b = wkfEff(p); x0 = Math.min(x0, b.x0); y0 = Math.min(y0, b.y0); x1 = Math.max(x1, b.x1); y1 = Math.max(y1, b.y1); });
+  const mx = e.ox + (x0 + x1) / 2 * s, my = e.oy + (y0 + y1) / 2 * s;
+  if (st.kind === 'fire' && st.atk >= 0 && st.fireT-- === 0 && x1 > x0) { const tx = Math.min(W - 40, mx + (x1 - x0) * s * .5 + 220), ty = my - 30 + Math.random() * 60; demo.tg.push({ x: tx, y: ty, hit: false }); demo.rk.push({ x: mx + (x1 - x0) * s * .3, y: my - (y1 - y0) * s * .3, vx: 2, vy: -5, tg: demo.tg[demo.tg.length - 1], a: -1, life: 90 }); }
+  demo.rk.forEach(r => { const dx = r.tg.x - r.x, dy = r.tg.y - r.y, d = Math.hypot(dx, dy) || 1; r.vx += (dx / d * 9 - r.vx) * .12; r.vy += (dy / d * 9 - r.vy) * .12; r.x += r.vx; r.y += r.vy; r.a = Math.atan2(r.vy, r.vx); r.life--; if (d < 20 || r.life <= 0) { r.dead = true; r.tg.hit = true; demo.ex.push({ x: r.x, y: r.y, t: 20 }); } });
+  demo.rk = demo.rk.filter(r => !r.dead); demo.ex.forEach(x => x.t--); demo.ex = demo.ex.filter(x => x.t > 0); if (demo.tg.length > 3) demo.tg.shift();
+  wkfStudioPaint(c, W, H, robot, s, e.ox, e.oy, dpr, { t: st.t, mv: st.mv, atk: st.atk, kind: st.kind, face: 1, demo: demo });
+  c.fillStyle = '#FFD600'; c.strokeStyle = '#1E1E24'; c.lineWidth = 2; c.fillRect(7, 7, 220, 20); c.strokeRect(7, 7, 220, 20); c.fillStyle = '#1E1E24'; c.font = '900 11px "M PLUS Rounded 1c", sans-serif'; c.textBaseline = 'middle'; c.textAlign = 'left'; c.fillText('撮影モード（動作テスト中）', 11, 17);
+  if (!wkfStudioRaf) wkfStudioRaf = requestAnimationFrame(function f() { wkfStudioRaf = 0; if (wkfEd && wkfEd.studio && wkfIsOpen && wkfScreen === 'editor') { wkfDrawNow(); } });
+};
+// 画像保存は静止ポーズで（pose なし）：既存の wkfExportPng はそのまま使える
+
+// ---------------- 混沌篇：世界の異常 2（選べない・重なる・もっとカオス） ----------------
+// 異常は同時に重なって起き、章が進むほど数も勢いも増える。操作は向きに依存しないので、見た目だけが壊れる。
+const wkx = { t: 0, next: 200, ev: [], banner: null, last: '', cuts: [], prev: null };
+const WKX_NAME = { mirror: '左右が、逆になる！', flip: '上下が、ひっくり返る！', tilt: '世界が、傾く！', skew: '空間が、ゆがむ！', invert: '色が、反転する！', zoom: '世界が、脈打つ！', spin: '世界が、まわる！', slice: '道が、斬られる！',
+  glitch: '世界が、バグる！', shake: '大地が、揺れる！', hue: '色が、暴れる！', blur: '視界が、にじむ！', pixel: '世界が、荒くなる！', wobble: '世界が、うねる！', strobe: '光が、点滅する！', echo: '残像が、増える！', tiny: '世界が、遠のく！' };
+const WKX_LEN = { mirror: 300, flip: 260, tilt: 360, skew: 360, invert: 200, zoom: 260, spin: 240, slice: 200, glitch: 150, shake: 170, hue: 300, blur: 170, pixel: 180, wobble: 340, strobe: 120, echo: 260, tiny: 220 };
+function wkxPool(ch) {
+  const a = ['tilt', 'zoom', 'slice', 'skew', 'shake', 'wobble', 'glitch'];
+  if (ch >= 1) a.push('mirror', 'invert', 'hue', 'echo', 'slice');
+  if (ch >= 2) a.push('flip', 'pixel', 'blur', 'strobe', 'tiny');
+  if (ch >= 3) a.push('spin', 'slice', 'glitch', 'mirror', 'flip');
+  return a;
+}
+function wkxReset() {
+  wkx.t = 0; wkx.next = 200; wkx.ev.length = 0; wkx.banner = null; wkx.last = ''; wkx.cuts.length = 0; wkx.prev = null;
+  try { canvas.style.transform = ''; canvas.style.filter = ''; } catch (e) { }
+}
+const wkxTmp = document.createElement('canvas'), wkxTmp2 = document.createElement('canvas');
+function wkxEase(x) { return x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x); }
+function wkxHas(m) { return wkx.ev.some(e => e.mode === m && e.warn <= 0); }
+function wkxMakeCut() {
+  const W = canvas.width, H = canvas.height, ang = (Math.random() < .5 ? -1 : 1) * (0.25 + Math.random() * 0.75);
+  return { cx: W * (0.2 + Math.random() * 0.6), cy: H * (0.2 + Math.random() * 0.6), a: ang, amt: (Math.random() < .5 ? -1 : 1) * (32 + Math.random() * 38), age: 0 };
+}
+const wkxBaseUpdate = update;
+update = function () {
+  if (wkcPlaying() && !utBox.on) {
+    const ch = Math.floor(currentStoryIndex / WKC_PER);
+    wkx.t++;
+    wkx.ev.forEach(e => { if (e.warn > 0) { e.warn--; if (e.warn === 0) { e.left = e.total = WKX_LEN[e.mode] * (0.7 + Math.random() * 0.7); if (e.mode === 'slice') { wkx.cuts.push(wkxMakeCut()); if (wkx.cuts.length > 3) wkx.cuts.shift(); shakeTime = 12; } } } else e.left--; });
+    wkx.ev = wkx.ev.filter(e => e.warn > 0 || e.left > 0);
+    if (!wkx.ev.some(e => e.mode === 'slice')) wkx.cuts.length = 0;
+    else if (wkx.t % 46 === 0) { wkx.cuts.push(wkxMakeCut()); if (wkx.cuts.length > 1 + Math.min(2, ch)) wkx.cuts.shift(); shakeTime = 8; }
+    const maxEv = 2 + Math.floor(ch * 0.8);
+    if (wkx.t >= wkx.next && wkx.ev.length < maxEv) {
+      const pool = wkxPool(ch).filter(m => m !== wkx.last && !wkx.ev.some(e => e.mode === m)); const m = pool[Math.floor(Math.random() * pool.length)];
+      if (m) { wkx.ev.push({ mode: m, warn: 40, left: 0, total: 1 }); wkx.last = m; wkx.banner = { txt: WKX_NAME[m], t: 40 }; }
+      wkx.next = wkx.t + Math.max(70, 250 - ch * 50) + Math.floor(Math.random() * 130);
+    }
+  } else if (wkx.ev.length || wkx.t) wkxReset();
+  return wkxBaseUpdate.apply(this, arguments);
+};
+function wkxSlice(cut, p) {
+  const W = canvas.width, H = canvas.height; wkxTmp.width = W; wkxTmp.height = H; wkxTmp.getContext('2d').drawImage(canvas, 0, 0);
+  const L = Math.hypot(W, H) * 1.2, ux = Math.cos(cut.a), uy = Math.sin(cut.a), nx = -uy, ny = ux, amt = cut.amt * p, gap = 16 * p;
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#04030A'; ctx.fillRect(0, 0, W, H);
+  [-1, 1].forEach(sd => {
+    ctx.save(); ctx.beginPath();
+    ctx.moveTo(cut.cx - ux * L, cut.cy - uy * L); ctx.lineTo(cut.cx + ux * L, cut.cy + uy * L); ctx.lineTo(cut.cx + ux * L + nx * sd * L, cut.cy + uy * L + ny * sd * L); ctx.lineTo(cut.cx - ux * L + nx * sd * L, cut.cy - uy * L + ny * sd * L); ctx.closePath(); ctx.clip();
+    ctx.drawImage(wkxTmp, ux * amt * sd * 0.5 + nx * gap * sd * 0.5, uy * amt * sd * 0.5 + ny * gap * sd * 0.5); ctx.restore();
+  });
+  ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 3; ctx.shadowColor = '#FF3B6B'; ctx.shadowBlur = 16; ctx.globalAlpha = Math.min(1, p * 2);
+  [-1, 1].forEach(sd => { ctx.beginPath(); ctx.moveTo(cut.cx - ux * L + nx * sd * gap * .5, cut.cy - uy * L + ny * sd * gap * .5); ctx.lineTo(cut.cx + ux * L + nx * sd * gap * .5, cut.cy + uy * L + ny * sd * gap * .5); ctx.stroke(); });
+  ctx.restore();
+}
+function wkxGlitch() {
+  const W = canvas.width, H = canvas.height; wkxTmp.width = W; wkxTmp.height = H; const tc = wkxTmp.getContext('2d'); tc.drawImage(canvas, 0, 0);
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  for (let i = 0; i < 7; i++) { const y = Math.random() * H, h = 6 + Math.random() * 46, dx = (Math.random() - .5) * 90; ctx.drawImage(wkxTmp, 0, y, W, h, dx, y, W, h); }
+  ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = .55; ctx.drawImage(wkxTmp, 7, 0); ctx.fillStyle = 'rgba(255,0,80,.12)'; ctx.fillRect(0, 0, W, H); ctx.restore();
+}
+function wkxPixel() {
+  const W = canvas.width, H = canvas.height, k = 6; wkxTmp.width = Math.ceil(W / k); wkxTmp.height = Math.ceil(H / k); const tc = wkxTmp.getContext('2d'); tc.imageSmoothingEnabled = false; tc.drawImage(canvas, 0, 0, wkxTmp.width, wkxTmp.height);
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false; ctx.drawImage(wkxTmp, 0, 0, wkxTmp.width, wkxTmp.height, 0, 0, W, H); ctx.restore();
+}
+const wkxBaseDraw = draw;
+draw = function () {
+  wkxBaseDraw.apply(this, arguments);
+  if (!wkcPlaying()) { if (canvas.style.transform || canvas.style.filter) { canvas.style.transform = ''; canvas.style.filter = ''; } return; }
+  const tf = [], fl = [], T = wkx.t, W = canvas.width, H = canvas.height;
+  wkx.ev.forEach(e => {
+    if (e.warn > 0) return; const m = e.mode, t = e.total - e.left, prog = Math.min(1, t / 14, e.left / 14), bell = Math.sin(Math.PI * Math.min(1, t / e.total));
+    if (m === 'mirror') tf.push('scaleX(' + Math.cos(Math.PI * wkxEase(prog)).toFixed(3) + ')');
+    else if (m === 'flip') tf.push('scaleY(' + Math.cos(Math.PI * wkxEase(prog)).toFixed(3) + ')');
+    else if (m === 'tilt') tf.push('rotate(' + (Math.sin(t * 0.05) * 13 * wkxEase(prog * 3)).toFixed(2) + 'deg) scale(1.14)');
+    else if (m === 'skew') tf.push('skew(' + (Math.sin(t * 0.07) * 14).toFixed(2) + 'deg,' + (Math.cos(t * 0.06) * 6).toFixed(2) + 'deg) scale(1.1)');
+    else if (m === 'zoom') tf.push('scale(' + (1 + Math.sin(t * 0.2) * 0.1 * bell).toFixed(3) + ')');
+    else if (m === 'spin') tf.push('rotate(' + (720 * wkxEase(t / e.total)).toFixed(1) + 'deg) scale(' + (1 - 0.14 * bell).toFixed(3) + ')');
+    else if (m === 'shake') tf.push('translate(' + ((Math.random() - .5) * 26 * bell).toFixed(1) + 'px,' + ((Math.random() - .5) * 26 * bell).toFixed(1) + 'px)');
+    else if (m === 'wobble') tf.push('translate(' + (Math.sin(t * 0.13) * 22).toFixed(1) + 'px,' + (Math.cos(t * 0.1) * 14).toFixed(1) + 'px) rotate(' + (Math.sin(t * 0.09) * 3).toFixed(2) + 'deg)');
+    else if (m === 'tiny') tf.push('scale(' + (1 - 0.4 * wkxEase(prog)).toFixed(3) + ')');
+    else if (m === 'invert') fl.push('invert(' + wkxEase(prog * 2).toFixed(2) + ') hue-rotate(' + (140 * prog).toFixed(0) + 'deg)');
+    else if (m === 'hue') fl.push('hue-rotate(' + ((t * 9) % 360) + 'deg) saturate(1.8)');
+    else if (m === 'blur') fl.push('blur(' + (3 * bell + 0.5).toFixed(1) + 'px)');
+    else if (m === 'strobe') fl.push('brightness(' + (Math.floor(t / 4) % 2 ? 1.9 : 0.35) + ')');
+  });
+  const ts = tf.join(' '), fs = fl.join(' ');
+  if (canvas.style.transform !== ts) canvas.style.transform = ts;
+  if (canvas.style.filter !== fs) canvas.style.filter = fs;
+  if (wkx.cuts.length) wkx.cuts.forEach(c => { c.age++; wkxSlice(c, wkxEase(Math.min(1, c.age / 8, (46 * 3 - c.age) / 20 + 1))); });
+  if (wkxHas('glitch') && T % 2 === 0) wkxGlitch();
+  if (wkxHas('pixel')) wkxPixel();
+  if (wkxHas('echo')) {
+    if (wkx.prev) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = .42; ctx.drawImage(wkx.prev, Math.sin(T * .2) * 18, Math.cos(T * .17) * 12); ctx.restore(); }
+    if (!wkx.prev) wkx.prev = document.createElement('canvas'); wkx.prev.width = W; wkx.prev.height = H; wkx.prev.getContext('2d').drawImage(canvas, 0, 0);
+  } else wkx.prev = null;
+  const b = wkx.banner;
+  if (b && b.t > 0) {
+    const a = Math.min(1, b.t / 8, (40 - b.t) / 5 + .3), cols = ['#FF3B6B', '#FFD600', '#7C3AED', '#22D3EE'], col = cols[Math.floor(T / 4) % cols.length], jx = (Math.random() - .5) * 8;
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.fillStyle = '#1E1E24'; ctx.fillRect(0, 103, W, 36); ctx.fillStyle = col; ctx.fillRect(0, 107, W, 28);
+    ctx.fillStyle = col === '#FFD600' || col === '#22D3EE' ? '#1E1E24' : '#FFFFFF'; ctx.font = '900 15px "M PLUS Rounded 1c", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('！！ ' + b.txt + ' ！！', W / 2 + jx, 122); ctx.restore(); b.t--;
+  }
+};
+const wkxBaseStart = startGame;
+startGame = function () { wkxReset(); return wkxBaseStart.apply(this, arguments); };
+const wkxBaseResult = showResult;
+showResult = function () { wkxReset(); return wkxBaseResult.apply(this, arguments); };
+const wkxBaseBack = backToTitle;
+backToTitle = function () { wkxReset(); return wkxBaseBack.apply(this, arguments); };
