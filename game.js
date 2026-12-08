@@ -24347,6 +24347,11 @@ async function wksNet(config) {
   setInterval(() => sync().catch(() => {}), 300000);
   const net = wksWrap(client, session.user.id, offset, false);
   net.resync = sync;
+  net.rpc = async (name, args) => {
+    const r = await client.rpc(name, args || {});
+    if (r.error) throw wksError(r.error);
+    return r.data;
+  };
   // 管理者は別の接続でログインする。ログインは保存しない
   let adminClient = null, adminNet = null;
   net.adminLogin = async (email, pass) => {
@@ -27443,3 +27448,606 @@ const wkxBaseResult = showResult;
 showResult = function () { wkxReset(); return wkxBaseResult.apply(this, arguments); };
 const wkxBaseBack = backToTitle;
 backToTitle = function () { wkxReset(); return wkxBaseBack.apply(this, arguments); };
+
+/* SPLIT31 */
+// ============================================================
+// split31：ボス戦の前の裁判（守護者の公判）は、秩序篇のボスだけにする
+// 他のモード・他の章のボスでは、裁判を開かずにそのままボス戦に入る。
+// 罪によるボスの強化は、これまで通り（裁判の有無に関わらず）かかる。
+// ============================================================
+const wkl31BaseTrial = wkStartTrial;
+wkStartTrial = function (kind) {
+  if (kind === 'boss' && !(currentDifficulty === 'story' && currentStoryArc === 'order')) {
+    if (activeBoss) activeBoss._court = true;   // 裁判はしないが、「裁判済み」として扱い、ボス強化へ進める
+    return;
+  }
+  return wkl31BaseTrial.apply(this, arguments);
+};
+
+/* SPLIT32 */
+// ============================================================
+// WORLD EVOLUTION（共有型ワールド）
+// ・1サーバー＝1つの世界（ワールドID wk-world-global）。世界・お金・移動・取引はサーバー（Supabase）が正
+// ・このファイルは「画面」と「サーバーの関数を呼ぶ係」だけ。お金や位置をクライアントだけで変えることはできない
+// ・Supabase につながっていないとき（Firebase／ローカル通信）は、共有できないので、世界地図を見るだけ
+// ・保存：サーバー側に保存（既存のセーブには触れない）。この端末には何も保存しない
+// ============================================================
+const WKW = { open: false, tab: 'map', snap: null, rev: 0, regions: [], rmap: {}, projects: [], events: [], market: null, mmap: {}, counts: {}, sel: null, view: 'world',
+  qto: '', quote: null, carrier: 'wa', busy: false, poll: 0, clock: 0, sig: '', err: '', conn: 'idle', news: { items: [], more: true, cat: '' }, hist: { items: [], more: true, kind: '' }, ledger: { items: [], more: true },
+  mcat: '', msel: '', rinfo: null, shipTo: '', shipMode: 'freight_ship', shipQ: null, joinErr: '', lastPoll: 0 };
+const WKW_AREA = { jp: '日本', asia: 'アジア', eu: 'ヨーロッパ', na: '北米', oc: 'オセアニア', af: 'アフリカ', sa: '南米', space: '宇宙' };
+const WKW_STATE = { peace: ['平和', '#34D399'], development: ['発展', '#38BDF8'], tension: ['緊張', '#FACC15'], disaster: ['災害', '#F97316'], war: ['戦争', '#E5484D'], occupied: ['占領', '#7C3AED'], recovery: ['復興', '#A3E635'], anomaly: ['異変', '#F472B6'] };
+const WKW_FAC = { airport: '空港', port: '港', station: '駅', lab: '研究所', factory: '工場', farm: '農地', mine: '鉱山', space: '宇宙施設', orbit: '軌道施設', base: '基地' };
+const WKW_MODE = { air: '飛行機', rail: '鉄道', ship: '船', shuttle: 'ロケット' };
+const WKW_JOB_CD = { mission: 45000, mine: 40000 };
+// 見るだけ表示用の地域（サーバーにつながらないときの地図）
+const WKW_OFFLINE = [['jp-hokkaido', '北海道', 43, 141.3, 'jp'], ['jp-tohoku', '東北', 38.3, 140.9, 'jp'], ['jp-kanto', '関東', 35.7, 139.7, 'jp'], ['jp-chubu', '中部', 35.2, 137, 'jp'], ['jp-kinki', '近畿', 34.7, 135.5, 'jp'],
+  ['jp-chugoku', '中国', 34.4, 132.5, 'jp'], ['jp-shikoku', '四国', 33.8, 133.5, 'jp'], ['jp-kyushu', '九州', 33, 131, 'jp'], ['jp-okinawa', '沖縄', 26.3, 127.8, 'jp'], ['as-kr', '韓国', 37.5, 127, 'asia'], ['as-cn', '中国', 35, 113, 'asia'],
+  ['as-tw', '台湾', 25, 121.5, 'asia'], ['as-hk', '香港', 22.3, 114.2, 'asia'], ['as-sg', 'シンガポール', 1.35, 103.8, 'asia'], ['as-th', 'タイ', 13.7, 100.5, 'asia'], ['as-in', 'インド', 22, 78, 'asia'], ['as-ot', 'アジア（その他の地域）', 47.9, 106.9, 'asia'],
+  ['eu-fr', 'フランス', 48.9, 2.35, 'eu'], ['eu-de', 'ドイツ', 52.5, 13.4, 'eu'], ['eu-uk', 'イギリス', 51.5, -0.1, 'eu'], ['eu-it', 'イタリア', 41.9, 12.5, 'eu'], ['eu-es', 'スペイン', 40.4, -3.7, 'eu'], ['eu-ot', 'ヨーロッパ（その他の地域）', 52.2, 21, 'eu'],
+  ['na-us', 'アメリカ', 38, -97, 'na'], ['na-ca', 'カナダ', 56, -106, 'na'], ['na-mx', 'メキシコ', 19.4, -99.1, 'na'], ['oc-au', 'オーストラリア', -25, 134, 'oc'], ['oc-nz', 'ニュージーランド', -41.3, 174.8, 'oc'],
+  ['af-n', 'アフリカ（北部）', 30, 10, 'af'], ['af-w', 'アフリカ（西部）', 9, -2, 'af'], ['af-e', 'アフリカ（東部）', 0, 37, 'af'], ['af-s', 'アフリカ（南部）', -29, 24, 'af'], ['sa-br', 'ブラジル', -14, -51, 'sa'], ['sa-ar', '南米（南部）', -34.6, -58.4, 'sa'], ['sa-an', '南米（アンデス）', -12, -75, 'sa'],
+  ['sp-leo', '地球周回軌道', 0, 0, 'space'], ['sp-iss', '宇宙ステーション', 0, 0, 'space'], ['sp-moon', '月面基地', 0, 0, 'space'], ['sp-mars', '火星', 0, 0, 'space'], ['sp-deep', '深宇宙', 0, 0, 'space']];
+// 地図の大陸（経度・緯度のおおまかな輪郭）
+const WKW_LAND = [
+  [[-168, 66], [-160, 71], [-140, 70], [-125, 70], [-95, 72], [-80, 70], [-62, 60], [-55, 50], [-67, 45], [-75, 38], [-81, 31], [-80, 25], [-90, 29], [-97, 26], [-105, 22], [-110, 24], [-117, 32], [-125, 42], [-125, 49], [-135, 58], [-150, 60], [-165, 60]],
+  [[-105, 22], [-97, 18], [-88, 16], [-83, 10], [-78, 8], [-80, 9], [-86, 11], [-92, 15], [-98, 17]],
+  [[-55, 60], [-42, 60], [-20, 70], [-20, 80], [-60, 82], [-70, 78]],
+  [[-78, 8], [-72, 12], [-62, 10], [-52, 5], [-50, -1], [-35, -6], [-39, -14], [-42, -23], [-48, -28], [-58, -37], [-65, -42], [-68, -52], [-72, -52], [-74, -42], [-71, -30], [-70, -18], [-76, -14], [-81, -5], [-79, 2]],
+  [[-10, 36], [-9, 43], [-2, 47], [-5, 48], [2, 51], [8, 54], [10, 58], [5, 62], [15, 69], [28, 71], [40, 67], [40, 55], [38, 46], [28, 41], [26, 36], [15, 38], [12, 44], [3, 43], [-3, 36]],
+  [[-5, 50], [1, 51], [-2, 56], [-5, 58], [-6, 55]],
+  [[-17, 21], [-10, 30], [-5, 36], [10, 37], [20, 32], [32, 31], [35, 28], [43, 12], [51, 12], [40, -3], [40, -15], [35, -25], [27, -34], [18, -34], [12, -18], [9, -1], [5, 5], [-8, 4], [-17, 13]],
+  [[28, 41], [40, 55], [40, 67], [60, 70], [80, 74], [110, 76], [140, 72], [170, 69], [178, 65], [160, 58], [155, 50], [142, 46], [135, 43], [128, 36], [122, 40], [120, 30], [110, 20], [108, 12], [100, 8], [103, 1], [98, 8], [92, 22], [80, 10], [73, 20], [67, 25], [57, 25], [50, 30], [45, 22], [43, 12], [35, 28], [35, 33], [28, 36]],
+  [[114, -22], [122, -18], [130, -12], [137, -12], [142, -11], [146, -19], [153, -26], [150, -37], [141, -38], [130, -32], [116, -35], [113, -26]],
+  [[172, -35], [178, -38], [174, -42], [170, -46], [167, -45], [172, -41]],
+  [[130, 31], [132, 34], [135, 34], [139, 35], [141, 38], [141, 41], [140, 41], [139, 38], [137, 37], [133, 35], [130, 33]],
+  [[140, 42], [142, 45], [145, 44], [142, 42]], [[129.5, 33.5], [131.8, 33.7], [131.5, 31.2], [130.2, 31]], [[133, 34], [134.5, 34.2], [134, 33.2], [132.8, 33]], [[127.5, 26.7], [128.3, 26.5], [127.9, 26]]
+];
+
+// ---------- 小道具 ----------
+function wkwEl(p, tag, cls, text) { return wklEl(p, tag, cls, text); }
+function wkwBtn(p, label, cls, fn) { const b = wknBtn(p, label, cls, () => { fn && fn(b); }); return b; }
+function wkwYen(n) { return (Math.round(Number(n) || 0)).toLocaleString('ja-JP') + ' W'; }
+function wkwNow() { return wkNet && wkNet.now ? wkNet.now() : Date.now(); }
+function wkwClock(ms) { const d = new Date(ms + 9 * 3600000), z = n => String(n).padStart(2, '0'); return z(d.getUTCMonth() + 1) + '/' + z(d.getUTCDate()) + ' ' + z(d.getUTCHours()) + ':' + z(d.getUTCMinutes()); }
+function wkwDur(ms) { const s = Math.max(0, Math.round(ms / 1000)); return s >= 3600 ? Math.floor(s / 3600) + '時間' + String(Math.floor(s % 3600 / 60)).padStart(2, '0') + '分' : s >= 60 ? Math.floor(s / 60) + '分' + String(s % 60).padStart(2, '0') + '秒' : s + '秒'; }
+function wkwTx() { try { return crypto.randomUUID(); } catch (e) { return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }); } }
+function wkwRegion(id) { return WKW.rmap[id] || null; }
+function wkwRName(id) { const r = WKW.rmap[id]; return r ? r.name : id; }
+function wkwItemName(id) { const m = WKW.mmap[id]; return m ? m.name : id; }
+function wkwErr(e) { return String(e && e.message || e || 'エラー').replace(/^.*?(ERROR:\s*)/, ''); }
+function wkwRpc(name, args) { if (!wkNet || !wkNet.rpc) return Promise.reject(new Error('サーバーにつながっていません')); return wkNet.rpc(name, args || {}); }
+function wkwOnline() { return !!(wkNet && wkNet.mode === 'supabase' && wkNet.rpc); }
+function wkwToast(msg, bad) {
+  const t = WKW.toast; if (!t) return; t.textContent = msg; t.className = 'wkw-toast' + (bad ? ' bad' : ''); t.style.display = 'block';
+  clearTimeout(WKW.toastT); WKW.toastT = setTimeout(() => { t.style.display = 'none'; }, bad ? 4200 : 2400);
+}
+// サーバーの関数を呼び、結果を知らせて、世界を読み直す
+async function wkwDo(fn, okMsg) {
+  if (WKW.busy) return null; WKW.busy = true;
+  try { const r = await fn(); if (okMsg) wkwToast(typeof okMsg === 'function' ? okMsg(r) : okMsg); await wkwRefresh(true); return r; }
+  catch (e) { wkwToast(wkwErr(e), true); try { await wkwRefresh(true); } catch (e2) {} return null; }
+  finally { WKW.busy = false; }
+}
+// 数を聞く小さなダイアログ
+function wkwAsk(title, label, def, min, max, cb) {
+  const m = wkwEl(WKW.root, 'div', 'wkw-modal'), c = wkwEl(m, 'div', 'wkn-card wkw-dlg');
+  wkwEl(c, 'div', 'wkw-dh', title); wkwEl(c, 'div', 'wkn-s', label);
+  const i = wknInput(c, '', 9, String(def), 'number'); i.min = min; i.max = max; i.inputMode = 'numeric';
+  const row = wkwEl(c, 'div', 'wkw-row');
+  wkwBtn(row, 'やめる', '', () => m.remove());
+  wkwBtn(row, 'OK', 'main', () => { const v = Math.floor(Number(i.value)); if (!(v >= min && v <= max)) { wkwToast(min + '〜' + max + ' の数を入れてください', true); return; } m.remove(); cb(v); });
+  setTimeout(() => i.focus(), 30);
+}
+function wkwConfirm(title, lines, okLabel, cb) {
+  const m = wkwEl(WKW.root, 'div', 'wkw-modal'), c = wkwEl(m, 'div', 'wkn-card wkw-dlg');
+  wkwEl(c, 'div', 'wkw-dh', title); lines.forEach(l => wkwEl(c, 'div', 'wkn-s', l));
+  const row = wkwEl(c, 'div', 'wkw-row');
+  wkwBtn(row, 'やめる', '', () => m.remove()); wkwBtn(row, okLabel || 'OK', 'main', () => { m.remove(); cb(); });
+}
+
+// ---------- 画面の骨組み ----------
+const wkwCss = document.createElement('style');
+wkwCss.textContent = '#wkw-open{position:absolute;left:6px;top:102px;z-index:12;font-family:inherit;font-size:11px;font-weight:900;padding:3px 8px;background:#7C4DFF;color:#FFFFFF;border:3px solid #1E1E24;border-radius:3px;box-shadow:3px 3px 0 #1E1E24;cursor:pointer}' +
+  '#wkw-open:active{transform:translate(2px,2px);box-shadow:1px 1px 0 #1E1E24}' +
+  '#wk-world{padding:8px 6px 6px;justify-content:flex-start!important;align-items:stretch;overflow:hidden!important;background:#FFFDF0}' +
+  '#wk-world::before,#wk-world::after{display:none}' +
+  '.wkw-top{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 5px}' +
+  '.wkw-chip{background:#FFF;border:2px solid #1E1E24;border-radius:3px;padding:1px 6px;font-size:10px;font-weight:900;color:#1E1E24;box-shadow:2px 2px 0 #1E1E24;white-space:nowrap}' +
+  '.wkw-chip b{color:#7C4DFF}.wkw-chip.money b{color:#D97706}.wkw-chip.bad b{color:#E5484D}' +
+  '.wkw-tabs{display:flex;flex-wrap:wrap;gap:4px;padding:2px 2px 6px;margin:0 0 2px;flex-shrink:0}' +
+  '.wkw-tabs .wkn-btn{padding:4px 2px;font-size:11px;flex:1 1 21%;min-width:0;text-align:center}' +
+  '#wk-world .wkw-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:9px;padding:2px 6px 8px 2px;text-align:left}' +
+  '#wk-world .wkw-body>*{flex-shrink:0}.wkw-foot{display:flex;gap:6px;margin-top:5px;flex-shrink:0}.wkw-foot .btn{flex:1}' +
+  '.wkw-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.wkw-row.sb{justify-content:space-between}' +
+  '.wkw-h{font-size:13px;font-weight:900;margin:0 0 3px;color:#1E1E24}.wkw-dh{font-size:14px;font-weight:900;margin-bottom:4px}' +
+  '.wkw-tag{display:inline-block;padding:0 6px;border:2px solid #1E1E24;border-radius:3px;font-size:10px;font-weight:900;color:#1E1E24;background:#E2E8F0}' +
+  '.wkw-bar{height:9px;background:#E5E0C8;border:2px solid #1E1E24;border-radius:2px;overflow:hidden;margin:2px 0}.wkw-bar i{display:block;height:100%;background:#00E676}' +
+  '.wkw-bar.y i{background:#FFD600}.wkw-bar.r i{background:#FF3B6B}.wkw-bar.b i{background:#38BDF8}' +
+  '.wkw-kv{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;font-size:11px;font-weight:800}.wkw-kv span:nth-child(odd){color:#475569}' +
+  '.wkw-modal{position:absolute;inset:0;background:rgba(30,30,36,.55);display:flex;align-items:center;justify-content:center;z-index:30;padding:14px}' +
+  '.wkw-dlg{width:100%;max-width:330px;display:flex;flex-direction:column;gap:6px;text-align:left}.wkw-dlg .wkn-s{white-space:pre-line}' +
+  '.wkw-toast{position:absolute;left:12px;right:12px;bottom:56px;z-index:40;padding:8px 10px;background:#1E1E24;color:#FFF;border:3px solid #FFD600;border-radius:3px;font-size:12px;font-weight:900;text-align:center;display:none}.wkw-toast.bad{border-color:#FF3B6B;background:#7F1D1D}' +
+  '.wkw-map{width:100%;max-height:270px;background:#BFE6FF;border:3px solid #1E1E24;border-radius:3px;box-shadow:4px 4px 0 #1E1E24;display:block;touch-action:manipulation}' +
+  '.wkw-node{cursor:pointer}.wkw-node circle{stroke:#1E1E24}.wkw-pulse{animation:wkwp 1.2s ease-in-out infinite;transform-box:fill-box;transform-origin:center}@keyframes wkwp{50%{transform:scale(1.5);opacity:.5}}' +
+  '.wkw-card-ev{border-color:#E5484D}.wkw-ok{color:#047857}.wkw-ng{color:#B91C1C}.wkw-sub{font-size:10px;color:#475569;font-weight:800}' +
+  '.wkw-opt{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 8px;border:2px solid #1E1E24;border-radius:3px;background:#FFF;margin-bottom:5px}.wkw-opt.off{opacity:.5;background:#F1F5F9}' +
+  '.wkw-seg{display:flex;gap:4px}.wkw-seg .wkn-btn{flex:1;padding:4px 2px;font-size:11px}.wkw-sel{font-family:inherit;font-size:12px;font-weight:800;padding:5px;border:3px solid #1E1E24;border-radius:3px;background:#FFF;width:100%}' +
+  '.wkw-node-s{position:relative;padding-left:30px}.wkw-num{position:absolute;left:0;top:0;width:24px;height:24px;border:3px solid #1E1E24;border-radius:50%;background:#FFD600;text-align:center;font-size:12px;line-height:19px;font-weight:900}' +
+  '.wkw-node-s.done .wkw-num{background:#00E676}.wkw-node-s.lock{opacity:.55}.wkw-node-s.lock .wkw-num{background:#CBD5E1}';
+document.head.appendChild(wkwCss);
+
+const wkwScreen = document.createElement('div');
+wkwScreen.id = 'wk-world'; wkwScreen.className = 'overlay hidden';
+wkwScreen.innerHTML = '<div class="wkw-top"></div><div class="wkw-tabs"></div><div class="wkw-body"></div><div class="wkw-foot"><button class="btn btn-back wkw-close">タイトルへ戻る</button></div>';
+document.getElementById('game-wrapper').appendChild(wkwScreen);
+WKW.root = wkwScreen; WKW.toast = wkwEl(wkwScreen, 'div', 'wkw-toast');
+const wkwOpenBtn = document.createElement('button');
+wkwOpenBtn.id = 'wkw-open'; wkwOpenBtn.textContent = 'WORLD'; document.getElementById('screen-title').appendChild(wkwOpenBtn);
+const WKW_TABS = [['map', 'MAP'], ['travel', 'TRAVEL'], ['economy', 'ECONOMY'], ['market', 'MARKET'], ['news', 'NEWS'], ['space', 'SPACE'], ['history', 'HISTORY'], ['status', 'STATUS']];
+const WKW_TAB_FULL = { map: 'WORLD MAP', travel: 'TRAVEL', economy: 'ECONOMY', market: 'MARKET', news: 'WORLD NEWS', space: 'SPACE DEVELOPMENT', history: 'WORLD HISTORY', status: 'PLAYER STATUS' };
+
+function wkwBody() { return wkwScreen.querySelector('.wkw-body'); }
+function wkwOpen() {
+  if (WKW.open) return;
+  WKW.open = true; screenTitle.classList.add('hidden'); wkwScreen.classList.remove('hidden');
+  WKW.err = ''; WKW.conn = 'idle'; wkwRender();
+  wknConnect().then(() => { WKW.conn = 'ok'; if (!WKW.open) return; if (wkwOnline()) return wkwRefresh(true); wkwRender(); }).catch(e => { WKW.conn = 'fail'; WKW.err = (e && e.message) || ''; if (WKW.open) wkwRender(); });
+  clearInterval(WKW.poll); WKW.poll = setInterval(() => { if (WKW.open && !document.hidden && wkwOnline() && Date.now() - WKW.lastPoll > 7000) wkwRefresh(false).catch(() => {}); }, 2000);
+  clearInterval(WKW.clock); WKW.clock = setInterval(wkwTick, 1000);
+}
+function wkwClose() {
+  WKW.open = false; clearInterval(WKW.poll); clearInterval(WKW.clock); wkwScreen.classList.add('hidden'); screenTitle.classList.remove('hidden');
+  Array.from(wkwScreen.querySelectorAll('.wkw-modal')).forEach(m => m.remove());
+}
+wkwOpenBtn.onclick = wkwOpen;
+wkwScreen.querySelector('.wkw-close').onclick = wkwClose;
+
+// 秒ごとに、カウントダウンだけ更新する（画面の作り直しはしない）
+function wkwTick() {
+  if (!WKW.open) return; const now = wkwNow();
+  wkwScreen.querySelectorAll('[data-cd]').forEach(e => { const t = Number(e.dataset.cd); e.textContent = t > now ? wkwDur(t - now) : '0秒'; });
+  wkwScreen.querySelectorAll('[data-prog]').forEach(e => { const a = Number(e.dataset.a), b = Number(e.dataset.prog); e.style.width = Math.max(0, Math.min(100, (now - a) / Math.max(1, b - a) * 100)) + '%'; });
+  const tr = WKW.snap && WKW.snap.travel;
+  if (tr && tr.status === 'moving' && now >= tr.arrive_ms && !WKW.arriving) { WKW.arriving = true; wkwRefresh(true).catch(() => {}).then(() => { WKW.arriving = false; }); }
+  const top = wkwScreen.querySelector('.wkw-clock'); if (top) top.textContent = wkwClock(now);
+  // ミッションなどの待ち時間
+  wkwScreen.querySelectorAll('[data-cool]').forEach(b => { const [k, u] = [b.dataset.cool, Number(b.dataset.until)]; const left = u - now; b.disabled = left > 0; b.textContent = left > 0 ? b.dataset.label + '（あと' + Math.ceil(left / 1000) + '秒）' : b.dataset.label; });
+}
+
+// ---------- データの読み込み ----------
+async function wkwRefresh(force) {
+  if (!wkwOnline()) return;
+  WKW.lastPoll = Date.now();
+  const s = await wkwRpc('wk_world_snapshot', { p_rev: force ? 0 : WKW.rev });
+  WKW.snap = s; WKW.conn = 'ok';
+  if (!s.joined) { if (WKW.open) wkwRender(); return; }
+  WKW.rev = s.rev; WKW.counts = s.counts || {};
+  if (s.regions) { WKW.regions = s.regions; WKW.rmap = {}; s.regions.forEach(r => { WKW.rmap[r.id] = r; }); }
+  if (s.events) WKW.events = s.events;
+  if (s.projects) WKW.projects = s.projects;
+  if (!WKW.market) { try { WKW.market = await wkwRpc('wk_world_market'); WKW.mmap = {}; WKW.market.forEach(m => { WKW.mmap[m.item] = m; }); } catch (e) {} }
+  if (WKW.open) wkwRender(false);
+}
+async function wkwLoadMarket() { WKW.market = await wkwRpc('wk_world_market'); WKW.mmap = {}; WKW.market.forEach(m => { WKW.mmap[m.item] = m; }); }
+function wkwSig() { const s = WKW.snap; if (!s || !s.joined) return 'j0'; return JSON.stringify([WKW.tab, s.me.money, s.me.region, s.me.dest, s.me.passport, s.me.visas, s.me.cd, s.rev, s.inv, s.travel && s.travel.id, s.ships, s.me.visibility, WKW.events.map(e => e.goals), WKW.projects.map(p => [p.status, p.have_money, p.have_research, p.have_items])]); }
+
+// ---------- 描画 ----------
+function wkwRender(soft) {
+  if (!WKW.open) return;
+  wkwHeader(); wkwTabsBar();
+  const sig = wkwSig();
+  if (soft === false && sig === WKW.sig && !WKW.dirty) return;
+  WKW.sig = sig; WKW.dirty = false;
+  const body = wkwBody(), top = body.scrollTop; body.innerHTML = '';
+  const s = WKW.snap;
+  if (!wkwOnline()) { wkwOfflineView(body); return; }
+  if (!s) { wkwEl(body, 'div', 'wkn-card', WKW.conn === 'fail' ? 'サーバーにつながりません：' + WKW.err : 'サーバーにつないでいます…'); if (WKW.conn === 'fail') wkwBtn(body, 'もう一度つなぐ', 'main', () => { wkNetError = ''; wkNetPromise = null; wkwOpen2(); }); return; }
+  if (!s.joined) { wkwJoinView(body); return; }
+  ({ map: wkwMapTab, travel: wkwTravelTab, economy: wkwEconomyTab, market: wkwMarketTab, news: wkwNewsTab, space: wkwSpaceTab, history: wkwHistoryTab, status: wkwStatusTab })[WKW.tab](body);
+  body.scrollTop = top;
+  if (WKW.scrollSel) { WKW.scrollSel = false; const p = body.querySelector('.wkw-panel'); if (p) p.scrollIntoView({ block: 'nearest' }); }
+}
+function wkwOpen2() { WKW.open = false; wkwOpen(); }
+function wkwHeader() {
+  const el = wkwScreen.querySelector('.wkw-top'); el.innerHTML = ''; const s = WKW.snap;
+  const chip = (cls, label, val) => { const c = wkwEl(el, 'span', 'wkw-chip ' + cls); c.append(label + ' '); const b = wkwEl(c, 'b', '', val); return b; };
+  if (s && s.joined && wkwOnline()) {
+    const reg = wkwRegion(s.me.region), mv = s.me.dest;
+    chip('', '現在地', mv ? '移動中 → ' + wkwRName(mv) : (reg ? reg.name : s.me.region));
+    chip('money', '所持金', wkwYen(s.me.money));
+    const c = wkwEl(el, 'span', 'wkw-chip'); c.append('世界時刻 '); wkwEl(c, 'b', 'wkw-clock', wkwClock(wkwNow()));
+    const worst = WKW.events.length ? '警戒（事件 ' + WKW.events.length + '）' : '平穏'; chip(WKW.events.length ? 'bad' : '', '世界', worst);
+    chip('', 'オンライン', (s.world.online || 0) + '人');
+    chip('', 'サーバー', '接続中');
+  } else {
+    chip(wkwOnline() ? '' : 'bad', 'サーバー', wkwOnline() ? (WKW.conn === 'fail' ? '接続失敗' : '接続中…') : '未接続');
+  }
+}
+function wkwTabsBar() {
+  const el = wkwScreen.querySelector('.wkw-tabs'); el.innerHTML = '';
+  if (!wkwOnline() || !WKW.snap || !WKW.snap.joined) { el.style.display = wkwOnline() ? 'none' : 'flex'; if (!wkwOnline()) { const b = wkwBtn(el, 'MAP', 'on', () => {}); } return; }
+  el.style.display = 'flex';
+  WKW_TABS.forEach(t => { const b = wkwBtn(el, t[1], WKW.tab === t[0] ? 'on' : '', () => { WKW.tab = t[0]; WKW.dirty = true; wkwTabEnter(); wkwRender(); }); b.title = WKW_TAB_FULL[t[0]]; });
+}
+function wkwTabEnter() {
+  if (WKW.tab === 'news') wkwMoreNews(true);
+  if (WKW.tab === 'history') wkwMoreHist(true);
+  if (WKW.tab === 'economy') wkwMoreLedger(true);
+  if (WKW.tab === 'market') wkwLoadMarket().then(() => { WKW.dirty = true; wkwRender(); }).catch(() => {});
+  if (WKW.tab === 'travel') { WKW.quote = null; if (WKW.qto) wkwQuote(); }
+}
+
+// ---------- 見るだけ（サーバー未接続） ----------
+function wkwOfflineView(body) {
+  const card = wkwEl(body, 'div', 'wkn-card');
+  wkwEl(card, 'div', 'wkw-h', 'WORLD は、いま見るだけです');
+  wkwEl(card, 'div', 'wkn-s', !wkNet ? (wkNetError || 'サーバーにつないでいます…') : 'WORLD は、全員が同じ世界を共有するため、Supabase のオンラインでだけ動きます。いまの接続（' + (wkNet.mode === 'local' ? 'ローカル通信' : 'Firebase') + '）では、世界を共有できないので、地図を見るだけにしています。');
+  wkwEl(card, 'div', 'wkn-s', '公開の手順：supabase_world.sql を Supabase の SQL Editor で実行し、supabase-config.js を設定してください。');
+  if (!wkNet && wkNetError) wkwBtn(card, 'もう一度つなぐ', 'main', () => { wkNetError = ''; wkNetPromise = null; wkwOpen2(); });
+  wkwMapView(body, WKW_OFFLINE.map(r => ({ id: r[0], name: r[1], lat: r[2], lon: r[3], area: r[4], state: 'peace', open: true, off: true })), false);
+}
+
+// ---------- 参加（初回） ----------
+function wkwJoinView(body) {
+  const card = wkwEl(body, 'div', 'wkn-card');
+  wkwEl(card, 'div', 'wkw-h', 'WORLD EVOLUTION へようこそ');
+  wkwEl(card, 'div', 'wkn-s', '1つのサーバーに1つの世界。同じサーバーのプレイヤーは、全員が同じ世界を共有します。あなたの旅も、世界の事件も、宇宙開発も、みんなの行動で進みます。');
+  wkwEl(card, 'div', 'wkn-s', '名前（本名は使わない・10文字まで）');
+  const nm = wknInput(card, 'ニックネーム', 10, (wklData.online && wklData.online.name) || '');
+  const warn = wkwEl(card, 'div', 'wkn-warn', '参加すると、サーバーに次のことが保存され、ほかの参加者に見えることがあります。\n・名前、いる地域（公開範囲はあとで変えられます）\n・世界の歴史に残る出来事（初めての渡航など）\n・WORLD 専用のお金（W）。ゲームのコインやMとは別です\n\nお金や位置はサーバーが管理し、この端末だけで増やすことはできません。');
+  const err = wkwEl(card, 'div', 'wkn-err', WKW.joinErr);
+  wkwBtn(card, '世界に参加する', 'big', () => { const n = nm.value.trim(); if (!n) { err.textContent = '名前を入れてください。'; return; }
+    wkwDo(() => wkwRpc('wk_world_join', { p_name: n }), '世界に参加しました。まずは「パスポート」を取ろう').then(r => { if (!r) { WKW.joinErr = ''; } WKW.tab = 'map'; }); });
+}
+
+// ---------- MAP ----------
+function wkwMapTab(body) {
+  const rs = WKW.regions; wkwMapView(body, rs, true);
+  const s = WKW.snap;
+  if (WKW.sel) {
+    const r = wkwRegion(WKW.sel); if (r) wkwRegionPanel(body, r);
+  } else wkwEl(body, 'div', 'wkn-s', '地図の丸をタップすると、地域の情報が出ます。');
+  wkwEventList(body, null);
+}
+function wkwMapView(body, regions, live) {
+  const box = wkwEl(body, 'div', ''), seg = wkwEl(box, 'div', 'wkw-seg');
+  [['world', '世界'], ['japan', '日本'], ['space', '宇宙']].forEach(v => wkwBtn(seg, v[1], WKW.view === v[0] ? 'on' : '', () => { WKW.view = v[0]; WKW.dirty = true; wkwRender(); }));
+  const sel = WKW.sel, me = live && WKW.snap && WKW.snap.joined ? WKW.snap.me : null;
+  const evAt = {}; if (live) WKW.events.forEach(e => { evAt[e.region] = e; });
+  const pick = id => { WKW.sel = id; WKW.rinfo = null; WKW.dirty = true; WKW.scrollSel = true; if (live) wkwLoadRegion(id); wkwRender(); };
+  if (WKW.view === 'space') {
+    const wrap = wkwEl(box, 'div', ''); wrap.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin-top:6px';
+    regions.filter(r => r.area === 'space').forEach(r => {
+      const st = WKW_STATE[r.state] || WKW_STATE.peace, c = wkwEl(wrap, 'div', 'wkw-opt' + (r.open ? '' : ' off')); c.style.cursor = 'pointer'; if (sel === r.id) c.style.background = '#FFF7C2';
+      const l = wkwEl(c, 'div', ''); wkwEl(l, 'div', 'wkw-h', r.name); wkwEl(l, 'div', 'wkw-sub', r.open ? (r.off ? '' : '到達可能（ロケットで移動）') : '未開放：宇宙開発で解放されます');
+      const t = wkwEl(c, 'span', 'wkw-tag', r.open ? st[0] : '未開放'); t.style.background = r.open ? st[1] : '#CBD5E1';
+      if (me && me.region === r.id) wkwEl(l, 'div', 'wkw-sub', '★ いまここにいます');
+      c.onclick = () => pick(r.id);
+    });
+    return;
+  }
+  const jp = WKW.view === 'japan', NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'wkw-map');
+  svg.setAttribute('viewBox', jp ? '126.5 44 20 17' : '-180 12 360 130'); svg.setAttribute('preserveAspectRatio', 'xMidYMid meet'); svg.style.marginTop = '6px';
+  const mk = (tag, at, p) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); (p || svg).appendChild(e); return e; };
+  mk('rect', { x: -180, y: 0, width: 360, height: 180, fill: '#BFE6FF' });
+  for (let lon = -150; lon <= 150; lon += 30) mk('line', { x1: lon, y1: 12, x2: lon, y2: 142, stroke: '#9CCDF0', 'stroke-width': jp ? .05 : .3 });
+  WKW_LAND.forEach(poly => mk('polygon', { points: poly.map(p => p[0] + ',' + (90 - p[1])).join(' '), fill: '#FFF3C4', stroke: '#1E1E24', 'stroke-width': jp ? .12 : .6, 'stroke-linejoin': 'round' }));
+  const rad = jp ? 0.75 : 3.1;
+  regions.filter(r => r.area !== 'space' && (!jp || r.area === 'jp')).forEach(r => {
+    const st = WKW_STATE[r.state] || WKW_STATE.peace, g = mk('g', { class: 'wkw-node' }), x = r.lon, y = 90 - r.lat;
+    if (evAt[r.id]) mk('circle', { cx: x, cy: y, r: rad * 1.9, fill: '#FF3B6B', 'fill-opacity': .45, class: 'wkw-pulse', 'stroke-width': 0 }, g);
+    mk('circle', { cx: x, cy: y, r: rad, fill: r.open ? st[1] : '#94A3B8', 'stroke-width': jp ? .18 : .9, 'stroke-dasharray': r.open ? '' : (jp ? '.3 .2' : '1.2 .8') }, g);
+    mk('circle', { cx: x, cy: y, r: rad * 2.6, fill: 'transparent', 'stroke-width': 0 }, g);
+    if (sel === r.id) mk('circle', { cx: x, cy: y, r: rad * 1.7, fill: 'none', stroke: '#1E1E24', 'stroke-width': jp ? .15 : .7 }, g);
+    if (me && me.region === r.id && !me.dest) { const t = mk('text', { x, y: y - rad * 1.5, 'text-anchor': 'middle', 'font-size': jp ? 1.6 : 6, 'font-weight': 900, fill: '#7C4DFF', stroke: '#fff', 'stroke-width': jp ? .25 : 1, 'paint-order': 'stroke' }, g); t.textContent = '★'; }
+    if (me && me.dest === r.id) { const t = mk('text', { x, y: y - rad * 1.5, 'text-anchor': 'middle', 'font-size': jp ? 1.6 : 6, 'font-weight': 900, fill: '#E5484D', stroke: '#fff', 'stroke-width': jp ? .25 : 1, 'paint-order': 'stroke' }, g); t.textContent = '▶'; }
+    if (jp) { const t = mk('text', { x: x + rad * 1.5, y: y + .3, 'font-size': 1, 'font-weight': 900, fill: '#1E1E24', stroke: '#fff', 'stroke-width': .2, 'paint-order': 'stroke' }, g); t.textContent = r.name; }
+    g.addEventListener('click', () => pick(r.id));
+  });
+  box.appendChild(svg);
+  const lg = wkwEl(box, 'div', 'wkw-row'); lg.style.marginTop = '5px';
+  Object.keys(WKW_STATE).forEach(k => { const t = wkwEl(lg, 'span', 'wkw-tag', WKW_STATE[k][0]); t.style.background = WKW_STATE[k][1]; });
+  const t2 = wkwEl(lg, 'span', 'wkw-tag', '閉鎖'); t2.style.cssText = 'background:#94A3B8;border-style:dashed';
+  if (live) wkwEl(box, 'div', 'wkw-sub', '★ あなた　▶ 移動先　赤い波紋＝世界イベント発生中');
+}
+function wkwLoadRegion(id) {
+  wkwRpc('wk_world_region', { p_id: id }).then(r => { if (WKW.sel === id) { WKW.rinfo = r; WKW.dirty = true; if (WKW.open && WKW.tab === 'map') wkwRender(); } }).catch(() => {});
+}
+function wkwBar(p, v, max, cls) { const b = wkwEl(p, 'div', 'wkw-bar ' + (cls || '')); const i = wkwEl(b, 'i'); i.style.width = Math.max(0, Math.min(100, v / Math.max(1, max) * 100)) + '%'; return b; }
+function wkwRegionPanel(body, r) {
+  const s = WKW.snap, me = s.me, st = WKW_STATE[r.state] || WKW_STATE.peace;
+  const c = wkwEl(body, 'div', 'wkn-card wkw-panel'), h = wkwEl(c, 'div', 'wkw-row sb');
+  wkwEl(h, 'div', 'wkw-h', r.name + '（' + (WKW_AREA[r.area] || '') + '）');
+  const t = wkwEl(h, 'span', 'wkw-tag', st[0]); t.style.background = st[1];
+  if (r.note) wkwEl(c, 'div', 'wkn-s', r.note);
+  const kv = wkwEl(c, 'div', 'wkw-kv');
+  const row = (k, v) => { wkwEl(kv, 'span', '', k); wkwEl(kv, 'span', '', v); };
+  row('所属国', r.country); row('入国', r.entry === 'domestic' ? '国内（手続き不要）' : r.entry === 'visa' ? 'パスポートとビザが必要' : 'パスポートが必要');
+  if (r.area !== 'space') { row('治安', r.safety + ' / 100'); row('経済', r.economy + ' / 100'); row('発展度', r.dev + ' / 100'); }
+  const tr = [];
+  if (r.air) tr.push('空港' + (r.air_ok ? '' : '（閉鎖中）')); if (r.rail) tr.push('駅' + (r.rail_ok ? '' : '（閉鎖中）')); if (r.port) tr.push('港' + (r.port_ok ? '' : '（閉鎖中）')); if (r.launchpad) tr.push('発射基地');
+  row('交通', tr.join('・') || 'なし'); row('特殊施設', (r.facilities || []).map(f => WKW_FAC[f] || f).join('・') || 'なし');
+  row('産出', (r.produces || []).map(wkwItemName).join('・') || 'なし');
+  row('いま', r.open ? 'この地域に行けます' : '閉鎖中（行けません）');
+  row('滞在中', (WKW.counts[r.id] || 0) + '人（オンライン）');
+  const info = WKW.rinfo && WKW.rinfo.id === r.id ? WKW.rinfo : null;
+  if (info) {
+    row('見える人', info.people && info.people.length ? info.people.join('、') : '（公開している人はいません）');
+    if (info.inv && info.inv.length) row('あなたの倉庫', info.inv.map(x => wkwItemName(x.item) + '×' + x.qty).join('、'));
+  } else row('詳細', '読み込み中…');
+  const here = me.region === r.id && !me.dest;
+  const act = wkwEl(c, 'div', 'wkw-row'); act.style.marginTop = '6px';
+  if (here) wkwEl(act, 'span', 'wkw-tag', '★ いまここにいます');
+  else wkwBtn(act, 'ここへ行く（TRAVELで手続き）', 'main', () => { WKW.qto = r.id; WKW.quote = null; WKW.tab = 'travel'; WKW.dirty = true; wkwTabEnter(); wkwRender(); });
+  if (here && r.area !== 'space') {
+    const wb = wkwBtn(act, 'ミッション', 'on', () => wkwDo(() => wkwRpc('wk_world_work', { p_tx: wkwTx(), p_job: 'mission' }), x => 'ミッション達成 +' + wkwYen(x.pay || x.reward || x.amount || 0)));
+    wb.dataset.cool = 'mission'; wb.dataset.until = String((me.cd && me.cd.mission_at || 0) + WKW_JOB_CD.mission); wb.dataset.label = 'ミッション';
+    if ((r.produces || []).length) { const mb = wkwBtn(act, '採掘・採取', 'on', () => wkwDo(() => wkwRpc('wk_world_work', { p_tx: wkwTx(), p_job: 'mine' }), x => '採取しました：' + (x.item ? wkwItemName(x.item) + ' ×' + (x.qty || x.amount || '') : '')));
+      mb.dataset.cool = 'mine'; mb.dataset.until = String((me.cd && me.cd.mine_at || 0) + WKW_JOB_CD.mine); mb.dataset.label = '採掘・採取'; }
+  }
+  wkwTick();
+}
+// 世界イベント（regionId があればその地域のものだけ）
+function wkwEventList(body, rid) {
+  const evs = WKW.events.filter(e => !rid || e.region === rid); const me = WKW.snap.me;
+  const h = wkwEl(body, 'div', 'wkw-h', '世界イベント（全プレイヤー共通）');
+  if (!evs.length) { wkwEl(body, 'div', 'wkn-s', 'いま起きている事件はありません。平和な時間です。'); return; }
+  evs.forEach(e => {
+    const c = wkwEl(body, 'div', 'wkn-card wkw-card-ev'), t = wkwEl(c, 'div', 'wkw-row sb');
+    wkwEl(t, 'div', 'wkw-h', '【' + wkwRName(e.region) + '】' + e.title);
+    const tm = wkwEl(t, 'span', 'wkw-tag', ''); tm.dataset.cd = String(e.ends_ms);
+    wkwEl(c, 'div', 'wkn-s', e.descr + '　残り時間がゼロになるまでに全部の目標を達成しないと、地域が悪化します。');
+    (e.goals || []).forEach(g => {
+      const done = g.have >= g.need;
+      wkwEl(c, 'div', 'wkw-sub', (done ? '✔ ' : '') + g.name + '　' + g.have + ' / ' + g.need + (g.type === 'item' ? '（' + wkwItemName(g.item) + '）' : g.type === 'money' ? ' W' : ''));
+      wkwBar(c, g.have, g.need, done ? 'b' : '');
+      const here = me.region === e.region && !me.dest;
+      if (!done) {
+        if (g.type === 'act') { const b = wkwBtn(c, '挑戦する', 'small', () => wkwDo(() => wkwRpc('wk_world_event_act', { p_tx: wkwTx(), p_event: e.id, p_goal: g.key, p_amount: 1 }), '貢献しました')); if (!here) { b.disabled = true; b.textContent = '現地にいる必要があります'; } }
+        else if (g.type === 'item') wkwBtn(c, '倉庫の ' + wkwItemName(g.item) + ' を納品', 'small', () => wkwAsk('納品', wkwItemName(g.item) + ' を何個納品しますか？（現地の倉庫から出ます）', 1, 1, Math.max(1, g.need - g.have), n => wkwDo(() => wkwRpc('wk_world_event_act', { p_tx: wkwTx(), p_event: e.id, p_goal: g.key, p_amount: n }), '納品しました')));
+        else wkwBtn(c, '寄付する', 'small', () => wkwAsk('寄付', '何 W 寄付しますか？', 500, 1, Math.max(1, g.need - g.have), n => wkwDo(() => wkwRpc('wk_world_event_act', { p_tx: wkwTx(), p_event: e.id, p_goal: g.key, p_amount: n }), '寄付しました')));
+      }
+    });
+  });
+  wkwTick();
+}
+
+// ---------- TRAVEL ----------
+function wkwQuote() {
+  const to = WKW.qto; if (!to) { WKW.quote = null; return; }
+  const key = to; WKW.quote = { loading: true, to };
+  wkwRpc('wk_world_quote', { p_to: to }).then(q => { if (WKW.qto === key) { WKW.quote = q; WKW.dirty = true; if (WKW.open && WKW.tab === 'travel') wkwRender(); } })
+    .catch(e => { if (WKW.qto === key) { WKW.quote = { err: wkwErr(e), to }; WKW.dirty = true; if (WKW.open && WKW.tab === 'travel') wkwRender(); } });
+}
+function wkwTravelTab(body) {
+  const s = WKW.snap, me = s.me, tr = s.travel;
+  if (me.dest && tr) {
+    const c = wkwEl(body, 'div', 'wkn-card'); wkwEl(c, 'div', 'wkw-h', '移動中');
+    wkwEl(c, 'div', 'wkn-s', wkwRName(tr.from_region) + ' → ' + wkwRName(tr.to_region) + '　（' + (WKW_MODE[tr.mode] || tr.mode) + '・' + tr.carrier + '）');
+    const b = wkwEl(c, 'div', 'wkw-bar'), i = wkwEl(b, 'i'); i.dataset.prog = String(tr.arrive_ms); i.dataset.a = String(tr.depart_ms);
+    const r = wkwEl(c, 'div', 'wkw-row sb'); wkwEl(r, 'span', 'wkw-sub', '到着まで'); const cd = wkwEl(r, 'b', '', ''); cd.dataset.cd = String(tr.arrive_ms);
+    wkwEl(c, 'div', 'wkw-sub', '到着予定 世界時刻 ' + wkwClock(tr.arrive_ms));
+    wkwEl(c, 'div', 'wkn-s', 'ブラウザを閉じても大丈夫です。到着はサーバーの時刻で決まります。到着すると、現地でミッションや取引ができます。');
+    wkwTick(); return;
+  }
+  const c0 = wkwEl(body, 'div', 'wkn-card'); wkwEl(c0, 'div', 'wkw-h', '① 出発地と書類');
+  const here = wkwRegion(me.region);
+  wkwEl(c0, 'div', 'wkn-s', '現在地：' + (here ? here.name : me.region) + '（空港・駅・港・発射基地はその地域のものを使います）');
+  const docs = wkwEl(c0, 'div', 'wkw-kv'); const kv = (k, v) => { wkwEl(docs, 'span', '', k); wkwEl(docs, 'span', '', v); };
+  kv('パスポート', me.passport ? '持っている' : 'まだ持っていません（海外渡航に必要）');
+  const vs = Object.keys(me.visas || {}); const now = wkwNow();
+  kv('ビザ', vs.length ? vs.map(k => k + '（' + (me.visas[k] > now ? '有効〜' + wkwClock(me.visas[k]) : '期限切れ') + '）').join('、') : 'なし');
+  if (!me.passport) wkwBtn(c0, 'パスポートを申請する（手数料）', 'small', () => wkwConfirm('パスポート申請', ['手数料が所持金から引かれます。', 'パスポートは一度取れば、ずっと使えます。'], '申請する', () => wkwDo(() => wkwRpc('wk_world_apply', { p_tx: wkwTx(), p_kind: 'passport' }), 'パスポートを取得しました')));
+  const c1 = wkwEl(body, 'div', 'wkn-card'); wkwEl(c1, 'div', 'wkw-h', '② 目的地');
+  const sel = wkwEl(c1, 'select', 'wkw-sel'); const o0 = wkwEl(sel, 'option', '', '行き先を選んでください'); o0.value = '';
+  Object.keys(WKW_AREA).forEach(a => { const rs = WKW.regions.filter(r => r.area === a && r.id !== me.region); if (!rs.length) return; const g = wkwEl(sel, 'optgroup'); g.label = WKW_AREA[a]; rs.forEach(r => { const o = wkwEl(g, 'option', '', r.name + (r.open ? '' : '（閉鎖・未開放）')); o.value = r.id; }); });
+  sel.value = WKW.qto || '';
+  sel.onchange = () => { WKW.qto = sel.value; WKW.quote = null; WKW.dirty = true; if (WKW.qto) wkwQuote(); wkwRender(); };
+  const dest = WKW.qto ? wkwRegion(WKW.qto) : null;
+  if (dest) {
+    wkwEl(c1, 'div', 'wkw-sub', dest.name + '：' + (dest.entry === 'domestic' ? '国内' : dest.entry === 'visa' ? 'パスポート＋ビザ必要' : 'パスポート必要') + '　状態：' + (WKW_STATE[dest.state] || ['', ''])[0] + (dest.open ? '' : '　閉鎖中'));
+    if (dest.entry === 'visa' && !((me.visas || {})[dest.country] > wkwNow())) wkwBtn(c1, dest.country + ' のビザを申請する（手数料）', 'small', () => {
+      if (!me.passport) { wkwToast('先にパスポートが必要です', true); return; }
+      wkwConfirm('ビザ申請', ['手数料が所持金から引かれます。', 'ビザには滞在できる期限があります。'], '申請する', () => wkwDo(() => wkwRpc('wk_world_apply', { p_tx: wkwTx(), p_kind: 'visa', p_country: dest.country }), 'ビザを取得しました')); });
+  }
+  if (!WKW.qto) { wkwEl(body, 'div', 'wkn-s', '目的地を選ぶと、使える交通機関と値段が出ます。値段は、距離・燃料・需要・季節・世界情勢で毎回変わります。'); return; }
+  const q = WKW.quote;
+  if (!q || q.loading) { wkwEl(body, 'div', 'wkn-card', '運賃を調べています…'); return; }
+  if (q.err) { wkwEl(body, 'div', 'wkn-card', q.err); return; }
+  const c2 = wkwEl(body, 'div', 'wkn-card'); wkwEl(c2, 'div', 'wkw-h', '③ 交通機関とチケット　（' + q.km + ' km）');
+  const opts = q.options || [];
+  if (!opts.length) wkwEl(c2, 'div', 'wkn-s', 'この区間に使える交通機関がありません。');
+  const modes = ['air', 'rail', 'ship', 'shuttle'].filter(m => opts.some(o => o.mode === m));
+  if (modes.length && !modes.includes(WKW.mode)) WKW.mode = modes[0];
+  const seg = wkwEl(c2, 'div', 'wkw-seg'); modes.forEach(m => wkwBtn(seg, WKW_MODE[m], WKW.mode === m ? 'on' : '', () => { WKW.mode = m; WKW.dirty = true; wkwRender(); }));
+  let list = opts.filter(o => o.mode === WKW.mode);
+  if (WKW.mode === 'air') {
+    const cs = []; list.forEach(o => { if (!cs.find(x => x[0] === o.carrier)) cs.push([o.carrier, o.carriername]); });
+    if (!cs.find(x => x[0] === WKW.carrier)) WKW.carrier = cs[0] ? cs[0][0] : '';
+    const sg = wkwEl(c2, 'div', 'wkw-seg'); sg.style.marginTop = '5px'; cs.forEach(x => wkwBtn(sg, x[1], WKW.carrier === x[0] ? 'on' : '', () => { WKW.carrier = x[0]; WKW.dirty = true; wkwRender(); }));
+    list = list.filter(o => o.carrier === WKW.carrier);
+  }
+  const sp = wkwEl(c2, 'div', ''); sp.style.height = '6px';
+  list.forEach(o => {
+    const d = wkwEl(c2, 'div', 'wkw-opt' + (o.ok ? '' : ' off')), l = wkwEl(d, 'div', '');
+    wkwEl(l, 'div', 'wkw-h', (o.clsname || o.mname) + (o.mode === 'air' ? '' : '（' + o.mname + '）'));
+    wkwEl(l, 'div', 'wkw-sub', '所要 ' + wkwDur(o.dur_ms) + '　快適さ ' + '★'.repeat(Math.max(1, o.comfort || 1)) + (o.carriername ? '　' + o.carriername : ''));
+    if (!o.ok) wkwEl(l, 'div', 'wkw-sub wkw-ng', o.why || '利用できません');
+    const r = wkwEl(d, 'div', ''); r.style.textAlign = 'right'; wkwEl(r, 'div', 'wkw-h', wkwYen(o.price));
+    const b = wkwBtn(r, o.ok ? 'チケット購入' : '不可', 'small', () => wkwConfirm('出発手続き', [wkwRName(me.region) + ' → ' + wkwRName(q.to), (o.carriername || o.mname) + '・' + (o.clsname || ''), '運賃 ' + wkwYen(o.price) + '　所要 ' + wkwDur(o.dur_ms), '買うとすぐに出発します。所持金が足りないとき・書類が足りないときは、サーバーが断ります。'], 'チケットを買って出発', () =>
+      wkwDo(() => wkwRpc('wk_world_travel', { p_tx: wkwTx(), p_to: q.to, p_mode: o.mode, p_cls: o.cls, p_carrier: o.carrier || null }), '出発しました！')));
+    if (!o.ok) b.disabled = true;
+  });
+  wkwEl(c2, 'div', 'wkw-sub', '※ 運賃はいまの世界情勢での値段。買った時点で、サーバーがもう一度計算し直します。');
+}
+
+// ---------- ECONOMY ----------
+function wkwMoreLedger(first) {
+  const last = !first && WKW.ledger.items.length ? WKW.ledger.items[WKW.ledger.items.length - 1].at_ms : null;
+  return wkwRpc('wk_world_ledger', { p_before: last, p_limit: 20 }).then(r => { WKW.ledger.items = first ? r : WKW.ledger.items.concat(r); WKW.ledger.more = r.length >= 20; WKW.dirty = true; if (WKW.open && WKW.tab === 'economy') wkwRender(); }).catch(e => wkwToast(wkwErr(e), true));
+}
+function wkwEconomyTab(body) {
+  const s = WKW.snap, me = s.me;
+  const c = wkwEl(body, 'div', 'wkn-card'); wkwEl(c, 'div', 'wkw-h', '所持金（WORLD専用の通貨 W）');
+  const big = wkwEl(c, 'div', '', wkwYen(me.money)); big.style.cssText = 'font-size:24px;font-weight:900;color:#D97706';
+  const kv = wkwEl(c, 'div', 'wkw-kv'); const row = (k, v) => { wkwEl(kv, 'span', '', k); wkwEl(kv, 'span', '', v); };
+  row('総収入', wkwYen(me.income)); row('総支出', wkwYen(me.spent)); row('負債', wkwYen(me.debt || 0));
+  const invv = (s.inv || []).reduce((a, x) => a + x.qty * ((WKW.mmap[x.item] || {}).price || 0), 0);
+  row('資産（現金＋倉庫の時価）', wkwYen(me.money + invv));
+  wkwEl(c, 'div', 'wkw-sub', 'ゲームのコインや M とは別の財布です。お金はサーバーが管理します。');
+  const w = wkwEl(body, 'div', 'wkn-card'); wkwEl(w, 'div', 'wkw-h', '稼ぐ');
+  wkwEl(w, 'div', 'wkn-s', '現地でできる仕事です。1時間あたりの上限があり、待ち時間もあります。世界イベント・貿易・宇宙開発でも稼げます。');
+  const here = me.region && !me.dest, r = wkwRegion(me.region);
+  const rr = wkwEl(w, 'div', 'wkw-row');
+  const wb = wkwBtn(rr, 'ミッション', 'main', () => wkwDo(() => wkwRpc('wk_world_work', { p_tx: wkwTx(), p_job: 'mission' }), x => 'ミッション達成 +' + wkwYen(x.pay || x.reward || x.amount || 0)));
+  wb.dataset.cool = 'mission'; wb.dataset.until = String((me.cd && me.cd.mission_at || 0) + WKW_JOB_CD.mission); wb.dataset.label = 'ミッション'; if (me.dest) wb.disabled = true;
+  const mb = wkwBtn(rr, '採掘・採取', 'main', () => wkwDo(() => wkwRpc('wk_world_work', { p_tx: wkwTx(), p_job: 'mine' }), x => '採取しました：' + (x.item ? wkwItemName(x.item) + ' ×' + (x.qty || '') : '')));
+  mb.dataset.cool = 'mine'; mb.dataset.until = String((me.cd && me.cd.mine_at || 0) + WKW_JOB_CD.mine); mb.dataset.label = '採掘・採取'; if (me.dest || !r || !(r.produces || []).length) { mb.dataset.cool = ''; mb.disabled = true; }
+  if (r && !(r.produces || []).length) wkwEl(w, 'div', 'wkw-sub', 'ここ（' + r.name + '）には産出する資源がないので、採掘はできません。');
+  wkwEl(w, 'div', 'wkw-sub', '今時間の稼ぎ：ミッション ' + wkwYen((me.cd && me.cd.mission_h) || 0));
+  // 倉庫
+  const iv = wkwEl(body, 'div', 'wkn-card'); wkwEl(iv, 'div', 'wkw-h', '倉庫（地域ごと）');
+  if (!(s.inv || []).length) wkwEl(iv, 'div', 'wkn-s', 'まだ何も持っていません。MARKETで買うか、採掘で集めましょう。');
+  const by = {}; (s.inv || []).forEach(x => { (by[x.region] = by[x.region] || []).push(x); });
+  Object.keys(by).forEach(k => { wkwEl(iv, 'div', 'wkw-sub', (k === me.region ? '★ ' : '') + wkwRName(k)); wkwEl(iv, 'div', 'wkn-s', by[k].map(x => wkwItemName(x.item) + ' ×' + x.qty).join('、')); });
+  if ((s.ships || []).length) {
+    const sh = wkwEl(body, 'div', 'wkn-card'); wkwEl(sh, 'div', 'wkw-h', '輸送中の荷物');
+    s.ships.forEach(x => { const r1 = wkwEl(sh, 'div', 'wkw-row sb'); wkwEl(r1, 'span', 'wkn-s', wkwItemName(x.item) + ' ×' + x.qty + '　→ ' + wkwRName(x.to_region)); const t = wkwEl(r1, 'span', 'wkw-tag', ''); t.dataset.cd = String(x.arrive_ms); });
+  }
+  const lg = wkwEl(body, 'div', 'wkn-card'); wkwEl(lg, 'div', 'wkw-h', '収支の履歴');
+  if (!WKW.ledger.items.length) wkwEl(lg, 'div', 'wkn-s', WKW.ledger.more ? '読み込み中…' : 'まだ取引がありません。');
+  WKW.ledger.items.forEach(x => { const r1 = wkwEl(lg, 'div', 'wkw-row sb'); r1.style.cssText += ';border-bottom:1px dashed #CBD5E1;padding:2px 0'; const l = wkwEl(r1, 'div', ''); wkwEl(l, 'div', 'wkw-sub', wkwClock(x.at_ms) + '　' + x.kind); wkwEl(l, 'div', 'wkn-s', x.detail);
+    const a = wkwEl(r1, 'b', x.amount >= 0 ? 'wkw-ok' : 'wkw-ng', (x.amount >= 0 ? '+' : '') + Math.round(x.amount).toLocaleString('ja-JP')); a.style.fontSize = '12px'; });
+  if (WKW.ledger.more && WKW.ledger.items.length) wkwBtn(lg, 'もっと見る', 'small', () => wkwMoreLedger(false));
+}
+
+// ---------- MARKET ----------
+function wkwMarketTab(body) {
+  const s = WKW.snap, me = s.me, mk = WKW.market;
+  if (!mk) { wkwEl(body, 'div', 'wkn-card', '市場を読み込み中…'); return; }
+  const here = wkwRegion(me.region);
+  const hd = wkwEl(body, 'div', 'wkn-card'); wkwEl(hd, 'div', 'wkw-h', '世界共通マーケット');
+  wkwEl(hd, 'div', 'wkn-s', '全プレイヤーが同じ市場を使います。買う人が多いと値上がり、売る人が多いと値下がりします（上限・下限あり、1時間の取引にも上限あり）。いまの取引場所：' + (here ? here.name : '?') + (me.dest ? '（移動中は取引できません）' : ''));
+  const cats = ['', ...Array.from(new Set(mk.map(m => m.cat)))];
+  const ch = wkwEl(body, 'div', 'wkw-row'); cats.forEach(c => { const b = wkwBtn(ch, c || 'すべて', WKW.mcat === c ? 'on' : '', () => { WKW.mcat = c; WKW.dirty = true; wkwRender(); }); b.style.fontSize = '10px'; b.style.padding = '3px 6px'; });
+  const inv = {}; (s.inv || []).forEach(x => { if (x.region === me.region) inv[x.item] = (inv[x.item] || 0) + x.qty; });
+  mk.filter(m => !WKW.mcat || m.cat === WKW.mcat).forEach(m => {
+    const c = wkwEl(body, 'div', 'wkn-card'), t = wkwEl(c, 'div', 'wkw-row sb');
+    const l = wkwEl(t, 'div', ''); wkwEl(l, 'div', 'wkw-h', m.name); wkwEl(l, 'div', 'wkw-sub', m.cat + (m.origin && m.origin.indexOf(me.region) >= 0 ? '　★ここは産地（安く買える）' : ''));
+    const r = wkwEl(t, 'div', ''); r.style.textAlign = 'right'; wkwEl(r, 'div', 'wkw-h', wkwYen(m.price));
+    const pct = Math.round((m.price / m.base - 1) * 100); const d = wkwEl(r, 'div', 'wkw-sub ' + (pct > 0 ? 'wkw-ng' : pct < 0 ? 'wkw-ok' : ''), '基準 ' + m.base + '（' + (pct >= 0 ? '+' : '') + pct + '%）');
+    wkwBar(c, m.price - m.min_p, m.max_p - m.min_p, pct > 15 ? 'r' : pct < -15 ? 'b' : 'y');
+    wkwEl(c, 'div', 'wkw-sub', '在庫 ' + m.stock + '　需要 ' + m.demand + '　供給 ' + m.supply + '　あなたの倉庫（ここ）' + (inv[m.item] || 0));
+    const a = wkwEl(c, 'div', 'wkw-row'); a.style.marginTop = '4px';
+    const ok = !me.dest;
+    const bb = wkwBtn(a, '買う', 'small', () => wkwAsk('買う：' + m.name, '個数（1〜50）。1個ごとに、すこし値上がりします。', 1, 1, 50, n => wkwDo(() => wkwRpc('wk_world_trade', { p_tx: wkwTx(), p_item: m.item, p_qty: n, p_side: 'buy' }).then(async x => { await wkwLoadMarket(); return x; }), x => '購入しました（' + wkwYen(x.total || x.cost || x.amount || 0) + '）')));
+    const sb = wkwBtn(a, '売る', 'small', () => wkwAsk('売る：' + m.name, 'ここの倉庫にある ' + (inv[m.item] || 0) + ' 個まで。', Math.min(1, inv[m.item] || 1), 1, Math.max(1, inv[m.item] || 1), n => wkwDo(() => wkwRpc('wk_world_trade', { p_tx: wkwTx(), p_item: m.item, p_qty: n, p_side: 'sell' }).then(async x => { await wkwLoadMarket(); return x; }), x => '売却しました（+' + wkwYen(x.total || x.revenue || x.amount || 0) + '）')));
+    const hb = wkwBtn(a, '別の地域へ送る', 'small', () => { WKW.msel = m.item; WKW.shipQ = null; WKW.dirty = true; wkwRender(); });
+    if (!ok) { bb.disabled = true; sb.disabled = true; hb.disabled = true; } if (!(inv[m.item] > 0)) { sb.disabled = true; hb.disabled = true; }
+    if (WKW.msel === m.item && inv[m.item] > 0) wkwShipPanel(c, m, inv[m.item]);
+  });
+}
+function wkwShipPanel(c, m, have) {
+  const me = WKW.snap.me, p = wkwEl(c, 'div', ''); p.style.cssText = 'border-top:2px dashed #1E1E24;margin-top:6px;padding-top:6px;display:flex;flex-direction:column;gap:5px';
+  wkwEl(p, 'div', 'wkw-h', '貨物輸送：' + m.name);
+  const sel = wkwEl(p, 'select', 'wkw-sel'); const o0 = wkwEl(sel, 'option', '', '送り先を選ぶ'); o0.value = '';
+  WKW.regions.filter(r => r.id !== me.region && r.area !== 'space' && r.open).forEach(r => { const o = wkwEl(sel, 'option', '', r.name); o.value = r.id; }); sel.value = WKW.shipTo || '';
+  const seg = wkwEl(p, 'div', 'wkw-seg'); [['freight_ship', '貨物船'], ['freight_air', '航空貨物'], ['freight_rail', '貨物鉄道']].forEach(x => wkwBtn(seg, x[1], WKW.shipMode === x[0] ? 'on' : '', () => { WKW.shipMode = x[0]; WKW.shipQ = null; WKW.dirty = true; wkwRender(); }));
+  const qi = wknInput(p, '個数', 4, String(Math.min(have, 10)), 'number'); qi.min = 1; qi.max = have;
+  const out = wkwEl(p, 'div', 'wkn-s', WKW.shipQ ? (WKW.shipQ.ok ? '輸送費 ' + wkwYen(WKW.shipQ.fee) + '　所要 ' + wkwDur(WKW.shipQ.dur_ms) + '（' + Math.round(WKW.shipQ.km) + ' km）' : (WKW.shipQ.why || '送れません')) : '送り先と個数を決めて「見積もり」を押してください。');
+  const rr = wkwEl(p, 'div', 'wkw-row');
+  const qty = () => Math.max(1, Math.min(have, Math.floor(Number(qi.value) || 1)));
+  sel.onchange = () => { WKW.shipTo = sel.value; WKW.shipQ = null; };
+  wkwBtn(rr, '見積もり', 'small', () => { if (!sel.value) { wkwToast('送り先を選んでください', true); return; } wkwRpc('wk_world_ship_quote', { p_to: sel.value, p_mode: WKW.shipMode, p_qty: qty() }).then(q => { WKW.shipQ = q; WKW.dirty = true; wkwRender(); }).catch(e => wkwToast(wkwErr(e), true)); });
+  wkwBtn(rr, '送る', 'main', () => { if (!sel.value) { wkwToast('送り先を選んでください', true); return; } const n = qty(); wkwDo(() => wkwRpc('wk_world_ship', { p_tx: wkwTx(), p_to: sel.value, p_item: m.item, p_qty: n, p_mode: WKW.shipMode }), '荷物を出荷しました'); WKW.msel = ''; WKW.shipQ = null; });
+  wkwBtn(rr, '閉じる', 'small', () => { WKW.msel = ''; WKW.dirty = true; wkwRender(); });
+}
+
+// ---------- NEWS ----------
+function wkwMoreNews(first) {
+  const last = !first && WKW.news.items.length ? WKW.news.items[WKW.news.items.length - 1].id : null, cat = WKW.news.cat || null;
+  return wkwRpc('wk_world_news_page', { p_before: last, p_limit: 15, p_cat: cat }).then(r => { if ((WKW.news.cat || null) !== cat) return; WKW.news.items = first ? r : WKW.news.items.concat(r); WKW.news.more = r.length >= 15; WKW.dirty = true; if (WKW.open && WKW.tab === 'news') wkwRender(); }).catch(e => wkwToast(wkwErr(e), true));
+}
+function wkwNewsTab(body) {
+  const c = wkwEl(body, 'div', 'wkw-row'); [['', 'すべて'], ['緊急', '緊急'], ['経済', '経済'], ['交通', '交通'], ['宇宙', '宇宙']].forEach(x => { const b = wkwBtn(c, x[1], WKW.news.cat === x[0] ? 'on' : '', () => { WKW.news.cat = x[0]; WKW.news.items = []; wkwMoreNews(true); WKW.dirty = true; wkwRender(); }); b.style.fontSize = '10px'; b.style.padding = '3px 8px'; });
+  const live = WKW.news.items.length ? WKW.news.items : (WKW.news.cat ? [] : (WKW.snap.news || []));
+  if (!live.length) wkwEl(body, 'div', 'wkn-card', WKW.news.more ? 'ニュースを読み込み中…' : 'このニュースはまだありません。');
+  live.forEach(n => {
+    const c = wkwEl(body, 'div', 'wkn-card'), t = wkwEl(c, 'div', 'wkw-row sb');
+    const tg = wkwEl(t, 'span', 'wkw-tag', '【' + n.cat + '】'); tg.style.background = n.cat === '緊急' ? '#FF3B6B' : n.cat === '宇宙' ? '#C4B5FD' : n.cat === '経済' ? '#FDE68A' : '#BAE6FD';
+    wkwEl(t, 'span', 'wkw-sub', wkwClock(n.at_ms) + (n.region ? '　' + wkwRName(n.region) : ''));
+    wkwEl(c, 'div', 'wkw-h', n.headline); if (n.body) wkwEl(c, 'div', 'wkn-s', n.body); if (n.impact) wkwEl(c, 'div', 'wkw-sub', '世界への影響：' + n.impact);
+  });
+  if (WKW.news.items.length && WKW.news.more) wkwBtn(body, 'さらに古いニュース', 'small', () => wkwMoreNews(false));
+  else if (WKW.news.items.length) wkwEl(body, 'div', 'wkw-sub', '── ここまで。古いニュースも消えずに世界史に残ります ──');
+}
+
+// ---------- HISTORY ----------
+function wkwMoreHist(first) {
+  const last = !first && WKW.hist.items.length ? WKW.hist.items[WKW.hist.items.length - 1].id : null, kind = WKW.hist.kind || null;
+  return wkwRpc('wk_world_history_page', { p_before: last, p_limit: 20, p_kind: kind }).then(r => { if ((WKW.hist.kind || null) !== kind) return; WKW.hist.items = first ? r : WKW.hist.items.concat(r); WKW.hist.more = r.length >= 20; WKW.dirty = true; if (WKW.open && WKW.tab === 'history') wkwRender(); }).catch(e => wkwToast(wkwErr(e), true));
+}
+function wkwHistoryTab(body) {
+  const h = wkwEl(body, 'div', 'wkn-card'); wkwEl(h, 'div', 'wkw-h', '世界史（永久記録）');
+  wkwEl(h, 'div', 'wkn-s', 'この世界で起きた大きな出来事が、全プレイヤー共通で残ります。記録は消えません。世界が始まったのは ' + wkwClock(WKW.snap.world.started_ms) + '。');
+  const c = wkwEl(body, 'div', 'wkw-row'); [['', 'すべて'], ['first', '初めて'], ['event', '事件'], ['space', '宇宙']].forEach(x => { const b = wkwBtn(c, x[1], WKW.hist.kind === x[0] ? 'on' : '', () => { WKW.hist.kind = x[0]; WKW.hist.items = []; wkwMoreHist(true); WKW.dirty = true; wkwRender(); }); b.style.fontSize = '10px'; b.style.padding = '3px 8px'; });
+  if (!WKW.hist.items.length) wkwEl(body, 'div', 'wkn-card', WKW.hist.more ? '読み込み中…' : 'まだ記録がありません。最初の歴史を作るのは、あなたかもしれません。');
+  const tl = wkwEl(body, 'div', ''); tl.style.cssText = 'border-left:4px solid #1E1E24;margin-left:8px;padding-left:12px;display:flex;flex-direction:column;gap:8px';
+  WKW.hist.items.forEach(x => {
+    const it = wkwEl(tl, 'div', 'wkn-card'); it.style.position = 'relative';
+    const dot = wkwEl(it, 'i'); dot.style.cssText = 'position:absolute;left:-23px;top:10px;width:12px;height:12px;border:3px solid #1E1E24;border-radius:50%;background:' + (x.kind === 'space' ? '#C4B5FD' : x.kind === 'first' ? '#FFD600' : '#FF3B6B');
+    wkwEl(it, 'div', 'wkw-sub', wkwClock(x.at_ms) + (x.region ? '　' + wkwRName(x.region) : '')); wkwEl(it, 'div', 'wkw-h', x.title); if (x.detail) wkwEl(it, 'div', 'wkn-s', x.detail);
+  });
+  if (WKW.hist.items.length && WKW.hist.more) wkwBtn(body, 'さらに古い歴史', 'small', () => wkwMoreHist(false));
+}
+
+// ---------- SPACE ----------
+function wkwSpaceTab(body) {
+  const me = WKW.snap.me, ps = WKW.projects;
+  const h = wkwEl(body, 'div', 'wkn-card'); wkwEl(h, 'div', 'wkw-h', '宇宙開発（全プレイヤー共同）');
+  wkwEl(h, 'div', 'wkn-s', '資金の寄付・資材の納入・研究で、みんなの進捗が進みます。完成すると次の段階と新しい場所が解放されます。資材は、宇宙施設か発射基地のある地域の倉庫から納入、研究は研究所・宇宙施設のある地域で行います。');
+  const here = wkwRegion(me.region);
+  ps.forEach((p, idx) => {
+    const done = p.status === 'done', act = p.status === 'active', lock = !done && !act;
+    const c = wkwEl(body, 'div', 'wkn-card wkw-node-s ' + (done ? 'done' : lock ? 'lock' : '')); const n = wkwEl(c, 'div', 'wkw-num', done ? '✔' : String(p.ord));
+    wkwEl(c, 'div', 'wkw-h', p.name + (done ? '（完了）' : lock ? '（ロック中）' : '（進行中）')); wkwEl(c, 'div', 'wkn-s', p.descr);
+    const needI = p.need_items || {}, haveI = p.have_items || {};
+    const parts = [[p.have_money, p.need_money, '資金', ''], [p.have_research, p.need_research, '研究', 'b']];
+    parts.forEach(x => { if (x[1] > 0) { wkwEl(c, 'div', 'wkw-sub', x[2] + '　' + Math.round(x[0]).toLocaleString('ja-JP') + ' / ' + Math.round(x[1]).toLocaleString('ja-JP')); wkwBar(c, x[0], x[1], x[3]); } });
+    Object.keys(needI).forEach(k => { wkwEl(c, 'div', 'wkw-sub', wkwItemName(k) + '　' + (haveI[k] || 0) + ' / ' + needI[k]); wkwBar(c, haveI[k] || 0, needI[k], 'y'); });
+    if ((p.unlocks || []).length) wkwEl(c, 'div', 'wkw-sub', '解放：' + p.unlocks.map(wkwRName).join('・') + (p.pad ? '・発射基地' : ''));
+    if (act) {
+      const r = wkwEl(c, 'div', 'wkw-row'); r.style.marginTop = '5px';
+      if (p.need_money > 0) wkwBtn(r, '寄付', 'small', () => wkwAsk('寄付：' + p.name, '何 W 寄付しますか？（所持金 ' + wkwYen(me.money) + '）\n1人が出せる額には上限があります（参加者が少ないほど大きくなります）。', 1000, 1, Math.max(1, Math.min(me.money, p.need_money - p.have_money)), n2 => wkwDo(() => wkwRpc('wk_world_project_act', { p_tx: wkwTx(), p_project: p.id, p_kind: 'money', p_amount: n2 }), x => '寄付しました（' + wkwYen(x.amount) + '）。ありがとう！')));
+      const needKeys = Object.keys(needI).filter(k => (haveI[k] || 0) < needI[k]);
+      if (needKeys.length) wkwBtn(r, '資材を納入', 'small', () => {
+        const m = wkwEl(WKW.root, 'div', 'wkw-modal'), cc = wkwEl(m, 'div', 'wkn-card wkw-dlg'); wkwEl(cc, 'div', 'wkw-dh', '資材の納入'); wkwEl(cc, 'div', 'wkn-s', 'いまの地域（' + (here ? here.name : '') + '）の倉庫から出します。');
+        const inv = {}; (WKW.snap.inv || []).forEach(x => { if (x.region === me.region) inv[x.item] = x.qty; });
+        needKeys.forEach(k => { wkwBtn(cc, wkwItemName(k) + '（倉庫 ' + (inv[k] || 0) + ' ／ あと ' + (needI[k] - (haveI[k] || 0)) + '）', 'small', () => { if (!inv[k]) { wkwToast('ここの倉庫に ' + wkwItemName(k) + ' がありません', true); return; } m.remove(); wkwAsk('納入：' + wkwItemName(k), '何個納入しますか？', Math.min(inv[k], needI[k] - (haveI[k] || 0)), 1, Math.min(inv[k], needI[k] - (haveI[k] || 0)), n2 => wkwDo(() => wkwRpc('wk_world_project_act', { p_tx: wkwTx(), p_project: p.id, p_kind: 'item', p_item: k, p_amount: n2 }), '納入しました')); }); });
+        wkwBtn(cc, 'やめる', '', () => m.remove());
+      });
+      if (p.need_research > 0) wkwBtn(r, '研究する', 'small', () => wkwAsk('研究：' + p.name, '研究ポイント（1ptごとに約120 W・1回に最大5pt）', 5, 1, 5, n2 => wkwDo(() => wkwRpc('wk_world_project_act', { p_tx: wkwTx(), p_project: p.id, p_kind: 'research', p_amount: n2 }), '研究が進みました')));
+    }
+  });
+  wkwEl(body, 'div', 'wkw-sub', 'ロボット工房のロボットを宇宙で使う機能は、まだありません（今後の拡張予定）。');
+}
+
+// ---------- STATUS ----------
+function wkwStatusTab(body) {
+  const s = WKW.snap, me = s.me, w = s.world;
+  const c = wkwEl(body, 'div', 'wkn-card'); wkwEl(c, 'div', 'wkw-h', me.name);
+  const kv = wkwEl(c, 'div', 'wkw-kv'); const row = (k, v) => { wkwEl(kv, 'span', '', k); wkwEl(kv, 'span', '', v); };
+  row('現在地', me.dest ? '移動中 → ' + wkwRName(me.dest) : wkwRName(me.region)); row('所持金', wkwYen(me.money)); row('総収入', wkwYen(me.income)); row('総支出', wkwYen(me.spent));
+  row('パスポート', me.passport ? '所持' : '未取得');
+  const now = wkwNow(), vs = Object.keys(me.visas || {}); row('ビザ', vs.length ? vs.map(k => k + (me.visas[k] > now ? '（〜' + wkwClock(me.visas[k]) + '）' : '（期限切れ）')).join('、') : 'なし');
+  row('滞在期限', me.stay_until_ms > now ? wkwClock(me.stay_until_ms) + ' まで' : '期限なし'); row('世界への貢献', Math.round(me.contribution).toLocaleString('ja-JP') + ' pt');
+  const v = wkwEl(body, 'div', 'wkn-card'); wkwEl(v, 'div', 'wkw-h', '位置の公開範囲'); wkwEl(v, 'div', 'wkn-s', '他のプレイヤーにあなたの居場所を見せる範囲です。いつでも変えられます。');
+  const seg = wkwEl(v, 'div', 'wkw-seg'); [['all', '全員に公開'], ['region', '同じ地域だけ'], ['hidden', '非公開']].forEach(x => wkwBtn(seg, x[1], me.visibility === x[0] ? 'on' : '', () => wkwDo(() => wkwRpc('wk_world_visibility', { p_v: x[0] }), '公開範囲を変えました')));
+  const sv = wkwEl(body, 'div', 'wkn-card'); wkwEl(sv, 'div', 'wkw-h', 'サーバー・世界の情報');
+  const k2 = wkwEl(sv, 'div', 'wkw-kv'); const r2 = (k, x) => { wkwEl(k2, 'span', '', k); wkwEl(k2, 'span', '', x); };
+  r2('ワールドID', w.id); r2('世界の開始', wkwClock(w.started_ms)); r2('時間の速さ', '現実の ' + (w.timeScale || 1) + ' 倍（移動時間に使用）'); r2('燃料価格', '×' + (Number(w.fuel) || 1).toFixed(2));
+  r2('オンライン', (w.online || 0) + '人 / 参加者 ' + (w.players || 0) + '人'); r2('通信', '定期的に確認（約8秒ごと・画面を開いている間だけ）');
+  wkwEl(sv, 'div', 'wkw-sub', 'お金・位置・取引は、すべてサーバーが管理しています。この端末には保存していません。');
+}
