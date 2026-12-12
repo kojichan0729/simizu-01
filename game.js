@@ -27464,7 +27464,7 @@ wkStartTrial = function (kind) {
   return wkl31BaseTrial.apply(this, arguments);
 };
 
-/* SPLIT32 */
+/* SPLIT33 */
 // ============================================================
 // WORLD EVOLUTION（共有型ワールド）
 // ・1サーバー＝1つの世界（ワールドID wk-world-global）。世界・お金・移動・取引はサーバー（Supabase）が正
@@ -27604,16 +27604,6 @@ wkwOpenBtn.onclick = wkwOpen;
 wkwScreen.querySelector('.wkw-close').onclick = wkwClose;
 
 // 秒ごとに、カウントダウンだけ更新する（画面の作り直しはしない）
-function wkwTick() {
-  if (!WKW.open) return; const now = wkwNow();
-  wkwScreen.querySelectorAll('[data-cd]').forEach(e => { const t = Number(e.dataset.cd); e.textContent = t > now ? wkwDur(t - now) : '0秒'; });
-  wkwScreen.querySelectorAll('[data-prog]').forEach(e => { const a = Number(e.dataset.a), b = Number(e.dataset.prog); e.style.width = Math.max(0, Math.min(100, (now - a) / Math.max(1, b - a) * 100)) + '%'; });
-  const tr = WKW.snap && WKW.snap.travel;
-  if (tr && tr.status === 'moving' && now >= tr.arrive_ms && !WKW.arriving) { WKW.arriving = true; wkwRefresh(true).catch(() => {}).then(() => { WKW.arriving = false; }); }
-  const top = wkwScreen.querySelector('.wkw-clock'); if (top) top.textContent = wkwClock(now);
-  // ミッションなどの待ち時間
-  wkwScreen.querySelectorAll('[data-cool]').forEach(b => { const [k, u] = [b.dataset.cool, Number(b.dataset.until)]; const left = u - now; b.disabled = left > 0; b.textContent = left > 0 ? b.dataset.label + '（あと' + Math.ceil(left / 1000) + '秒）' : b.dataset.label; });
-}
 
 // ---------- データの読み込み ----------
 async function wkwRefresh(force) {
@@ -27639,7 +27629,7 @@ function wkwRender(soft) {
   const sig = wkwSig();
   if (soft === false && sig === WKW.sig && !WKW.dirty) return;
   WKW.sig = sig; WKW.dirty = false;
-  const body = wkwBody(), top = body.scrollTop; body.innerHTML = '';
+  const body = wkwBody(); const mvNow = !!(WKW.snap && WKW.snap.me && WKW.snap.me.dest); const jump = WKW.lastTab !== WKW.tab || WKW.lastMv !== mvNow; WKW.lastTab = WKW.tab; WKW.lastMv = mvNow; const top = jump ? 0 : body.scrollTop; body.innerHTML = '';
   const s = WKW.snap;
   if (!wkwOnline()) { wkwOfflineView(body); return; }
   if (!s) { wkwEl(body, 'div', 'wkn-card', WKW.conn === 'fail' ? 'サーバーにつながりません：' + WKW.err : 'サーバーにつないでいます…'); if (WKW.conn === 'fail') wkwBtn(body, 'もう一度つなぐ', 'main', () => { wkNetError = ''; wkNetPromise = null; wkwOpen2(); }); return; }
@@ -27649,27 +27639,6 @@ function wkwRender(soft) {
   if (WKW.scrollSel) { WKW.scrollSel = false; const p = body.querySelector('.wkw-panel'); if (p) p.scrollIntoView({ block: 'nearest' }); }
 }
 function wkwOpen2() { WKW.open = false; wkwOpen(); }
-function wkwHeader() {
-  const el = wkwScreen.querySelector('.wkw-top'); el.innerHTML = ''; const s = WKW.snap;
-  const chip = (cls, label, val) => { const c = wkwEl(el, 'span', 'wkw-chip ' + cls); c.append(label + ' '); const b = wkwEl(c, 'b', '', val); return b; };
-  if (s && s.joined && wkwOnline()) {
-    const reg = wkwRegion(s.me.region), mv = s.me.dest;
-    chip('', '現在地', mv ? '移動中 → ' + wkwRName(mv) : (reg ? reg.name : s.me.region));
-    chip('money', '所持金', wkwYen(s.me.money));
-    const c = wkwEl(el, 'span', 'wkw-chip'); c.append('世界時刻 '); wkwEl(c, 'b', 'wkw-clock', wkwClock(wkwNow()));
-    const worst = WKW.events.length ? '警戒（事件 ' + WKW.events.length + '）' : '平穏'; chip(WKW.events.length ? 'bad' : '', '世界', worst);
-    chip('', 'オンライン', (s.world.online || 0) + '人');
-    chip('', 'サーバー', '接続中');
-  } else {
-    chip(wkwOnline() ? '' : 'bad', 'サーバー', wkwOnline() ? (WKW.conn === 'fail' ? '接続失敗' : '接続中…') : '未接続');
-  }
-}
-function wkwTabsBar() {
-  const el = wkwScreen.querySelector('.wkw-tabs'); el.innerHTML = '';
-  if (!wkwOnline() || !WKW.snap || !WKW.snap.joined) { el.style.display = wkwOnline() ? 'none' : 'flex'; if (!wkwOnline()) { const b = wkwBtn(el, 'MAP', 'on', () => {}); } return; }
-  el.style.display = 'flex';
-  WKW_TABS.forEach(t => { const b = wkwBtn(el, t[1], WKW.tab === t[0] ? 'on' : '', () => { WKW.tab = t[0]; WKW.dirty = true; wkwTabEnter(); wkwRender(); }); b.title = WKW_TAB_FULL[t[0]]; });
-}
 function wkwTabEnter() {
   if (WKW.tab === 'news') wkwMoreNews(true);
   if (WKW.tab === 'history') wkwMoreHist(true);
@@ -27702,14 +27671,6 @@ function wkwJoinView(body) {
 }
 
 // ---------- MAP ----------
-function wkwMapTab(body) {
-  const rs = WKW.regions; wkwMapView(body, rs, true);
-  const s = WKW.snap;
-  if (WKW.sel) {
-    const r = wkwRegion(WKW.sel); if (r) wkwRegionPanel(body, r);
-  } else wkwEl(body, 'div', 'wkn-s', '地図の丸をタップすると、地域の情報が出ます。');
-  wkwEventList(body, null);
-}
 function wkwMapView(body, regions, live) {
   const box = wkwEl(body, 'div', ''), seg = wkwEl(box, 'div', 'wkw-seg');
   [['world', '世界'], ['japan', '日本'], ['space', '宇宙']].forEach(v => wkwBtn(seg, v[1], WKW.view === v[0] ? 'on' : '', () => { WKW.view = v[0]; WKW.dirty = true; wkwRender(); }));
@@ -27805,7 +27766,7 @@ function wkwEventList(body, rid) {
       wkwBar(c, g.have, g.need, done ? 'b' : '');
       const here = me.region === e.region && !me.dest;
       if (!done) {
-        if (g.type === 'act') { const b = wkwBtn(c, '挑戦する', 'small', () => wkwDo(() => wkwRpc('wk_world_event_act', { p_tx: wkwTx(), p_event: e.id, p_goal: g.key, p_amount: 1 }), '貢献しました')); if (!here) { b.disabled = true; b.textContent = '現地にいる必要があります'; } }
+        if (g.type === 'act') { const b = wkwBtn(c, '挑戦する（WALL KICK）', 'main', () => wkwStartRun('event', e, g.key)); if (!here) { b.disabled = true; b.textContent = '現地にいる必要があります'; } }
         else if (g.type === 'item') wkwBtn(c, '倉庫の ' + wkwItemName(g.item) + ' を納品', 'small', () => wkwAsk('納品', wkwItemName(g.item) + ' を何個納品しますか？（現地の倉庫から出ます）', 1, 1, Math.max(1, g.need - g.have), n => wkwDo(() => wkwRpc('wk_world_event_act', { p_tx: wkwTx(), p_event: e.id, p_goal: g.key, p_amount: n }), '納品しました')));
         else wkwBtn(c, '寄付する', 'small', () => wkwAsk('寄付', '何 W 寄付しますか？', 500, 1, Math.max(1, g.need - g.have), n => wkwDo(() => wkwRpc('wk_world_event_act', { p_tx: wkwTx(), p_event: e.id, p_goal: g.key, p_amount: n }), '寄付しました')));
       }
@@ -27820,67 +27781,6 @@ function wkwQuote() {
   const key = to; WKW.quote = { loading: true, to };
   wkwRpc('wk_world_quote', { p_to: to }).then(q => { if (WKW.qto === key) { WKW.quote = q; WKW.dirty = true; if (WKW.open && WKW.tab === 'travel') wkwRender(); } })
     .catch(e => { if (WKW.qto === key) { WKW.quote = { err: wkwErr(e), to }; WKW.dirty = true; if (WKW.open && WKW.tab === 'travel') wkwRender(); } });
-}
-function wkwTravelTab(body) {
-  const s = WKW.snap, me = s.me, tr = s.travel;
-  if (me.dest && tr) {
-    const c = wkwEl(body, 'div', 'wkn-card'); wkwEl(c, 'div', 'wkw-h', '移動中');
-    wkwEl(c, 'div', 'wkn-s', wkwRName(tr.from_region) + ' → ' + wkwRName(tr.to_region) + '　（' + (WKW_MODE[tr.mode] || tr.mode) + '・' + tr.carrier + '）');
-    const b = wkwEl(c, 'div', 'wkw-bar'), i = wkwEl(b, 'i'); i.dataset.prog = String(tr.arrive_ms); i.dataset.a = String(tr.depart_ms);
-    const r = wkwEl(c, 'div', 'wkw-row sb'); wkwEl(r, 'span', 'wkw-sub', '到着まで'); const cd = wkwEl(r, 'b', '', ''); cd.dataset.cd = String(tr.arrive_ms);
-    wkwEl(c, 'div', 'wkw-sub', '到着予定 世界時刻 ' + wkwClock(tr.arrive_ms));
-    wkwEl(c, 'div', 'wkn-s', 'ブラウザを閉じても大丈夫です。到着はサーバーの時刻で決まります。到着すると、現地でミッションや取引ができます。');
-    wkwTick(); return;
-  }
-  const c0 = wkwEl(body, 'div', 'wkn-card'); wkwEl(c0, 'div', 'wkw-h', '① 出発地と書類');
-  const here = wkwRegion(me.region);
-  wkwEl(c0, 'div', 'wkn-s', '現在地：' + (here ? here.name : me.region) + '（空港・駅・港・発射基地はその地域のものを使います）');
-  const docs = wkwEl(c0, 'div', 'wkw-kv'); const kv = (k, v) => { wkwEl(docs, 'span', '', k); wkwEl(docs, 'span', '', v); };
-  kv('パスポート', me.passport ? '持っている' : 'まだ持っていません（海外渡航に必要）');
-  const vs = Object.keys(me.visas || {}); const now = wkwNow();
-  kv('ビザ', vs.length ? vs.map(k => k + '（' + (me.visas[k] > now ? '有効〜' + wkwClock(me.visas[k]) : '期限切れ') + '）').join('、') : 'なし');
-  if (!me.passport) wkwBtn(c0, 'パスポートを申請する（手数料）', 'small', () => wkwConfirm('パスポート申請', ['手数料が所持金から引かれます。', 'パスポートは一度取れば、ずっと使えます。'], '申請する', () => wkwDo(() => wkwRpc('wk_world_apply', { p_tx: wkwTx(), p_kind: 'passport' }), 'パスポートを取得しました')));
-  const c1 = wkwEl(body, 'div', 'wkn-card'); wkwEl(c1, 'div', 'wkw-h', '② 目的地');
-  const sel = wkwEl(c1, 'select', 'wkw-sel'); const o0 = wkwEl(sel, 'option', '', '行き先を選んでください'); o0.value = '';
-  Object.keys(WKW_AREA).forEach(a => { const rs = WKW.regions.filter(r => r.area === a && r.id !== me.region); if (!rs.length) return; const g = wkwEl(sel, 'optgroup'); g.label = WKW_AREA[a]; rs.forEach(r => { const o = wkwEl(g, 'option', '', r.name + (r.open ? '' : '（閉鎖・未開放）')); o.value = r.id; }); });
-  sel.value = WKW.qto || '';
-  sel.onchange = () => { WKW.qto = sel.value; WKW.quote = null; WKW.dirty = true; if (WKW.qto) wkwQuote(); wkwRender(); };
-  const dest = WKW.qto ? wkwRegion(WKW.qto) : null;
-  if (dest) {
-    wkwEl(c1, 'div', 'wkw-sub', dest.name + '：' + (dest.entry === 'domestic' ? '国内' : dest.entry === 'visa' ? 'パスポート＋ビザ必要' : 'パスポート必要') + '　状態：' + (WKW_STATE[dest.state] || ['', ''])[0] + (dest.open ? '' : '　閉鎖中'));
-    if (dest.entry === 'visa' && !((me.visas || {})[dest.country] > wkwNow())) wkwBtn(c1, dest.country + ' のビザを申請する（手数料）', 'small', () => {
-      if (!me.passport) { wkwToast('先にパスポートが必要です', true); return; }
-      wkwConfirm('ビザ申請', ['手数料が所持金から引かれます。', 'ビザには滞在できる期限があります。'], '申請する', () => wkwDo(() => wkwRpc('wk_world_apply', { p_tx: wkwTx(), p_kind: 'visa', p_country: dest.country }), 'ビザを取得しました')); });
-  }
-  if (!WKW.qto) { wkwEl(body, 'div', 'wkn-s', '目的地を選ぶと、使える交通機関と値段が出ます。値段は、距離・燃料・需要・季節・世界情勢で毎回変わります。'); return; }
-  const q = WKW.quote;
-  if (!q || q.loading) { wkwEl(body, 'div', 'wkn-card', '運賃を調べています…'); return; }
-  if (q.err) { wkwEl(body, 'div', 'wkn-card', q.err); return; }
-  const c2 = wkwEl(body, 'div', 'wkn-card'); wkwEl(c2, 'div', 'wkw-h', '③ 交通機関とチケット　（' + q.km + ' km）');
-  const opts = q.options || [];
-  if (!opts.length) wkwEl(c2, 'div', 'wkn-s', 'この区間に使える交通機関がありません。');
-  const modes = ['air', 'rail', 'ship', 'shuttle'].filter(m => opts.some(o => o.mode === m));
-  if (modes.length && !modes.includes(WKW.mode)) WKW.mode = modes[0];
-  const seg = wkwEl(c2, 'div', 'wkw-seg'); modes.forEach(m => wkwBtn(seg, WKW_MODE[m], WKW.mode === m ? 'on' : '', () => { WKW.mode = m; WKW.dirty = true; wkwRender(); }));
-  let list = opts.filter(o => o.mode === WKW.mode);
-  if (WKW.mode === 'air') {
-    const cs = []; list.forEach(o => { if (!cs.find(x => x[0] === o.carrier)) cs.push([o.carrier, o.carriername]); });
-    if (!cs.find(x => x[0] === WKW.carrier)) WKW.carrier = cs[0] ? cs[0][0] : '';
-    const sg = wkwEl(c2, 'div', 'wkw-seg'); sg.style.marginTop = '5px'; cs.forEach(x => wkwBtn(sg, x[1], WKW.carrier === x[0] ? 'on' : '', () => { WKW.carrier = x[0]; WKW.dirty = true; wkwRender(); }));
-    list = list.filter(o => o.carrier === WKW.carrier);
-  }
-  const sp = wkwEl(c2, 'div', ''); sp.style.height = '6px';
-  list.forEach(o => {
-    const d = wkwEl(c2, 'div', 'wkw-opt' + (o.ok ? '' : ' off')), l = wkwEl(d, 'div', '');
-    wkwEl(l, 'div', 'wkw-h', (o.clsname || o.mname) + (o.mode === 'air' ? '' : '（' + o.mname + '）'));
-    wkwEl(l, 'div', 'wkw-sub', '所要 ' + wkwDur(o.dur_ms) + '　快適さ ' + '★'.repeat(Math.max(1, o.comfort || 1)) + (o.carriername ? '　' + o.carriername : ''));
-    if (!o.ok) wkwEl(l, 'div', 'wkw-sub wkw-ng', o.why || '利用できません');
-    const r = wkwEl(d, 'div', ''); r.style.textAlign = 'right'; wkwEl(r, 'div', 'wkw-h', wkwYen(o.price));
-    const b = wkwBtn(r, o.ok ? 'チケット購入' : '不可', 'small', () => wkwConfirm('出発手続き', [wkwRName(me.region) + ' → ' + wkwRName(q.to), (o.carriername || o.mname) + '・' + (o.clsname || ''), '運賃 ' + wkwYen(o.price) + '　所要 ' + wkwDur(o.dur_ms), '買うとすぐに出発します。所持金が足りないとき・書類が足りないときは、サーバーが断ります。'], 'チケットを買って出発', () =>
-      wkwDo(() => wkwRpc('wk_world_travel', { p_tx: wkwTx(), p_to: q.to, p_mode: o.mode, p_cls: o.cls, p_carrier: o.carrier || null }), '出発しました！')));
-    if (!o.ok) b.disabled = true;
-  });
-  wkwEl(c2, 'div', 'wkw-sub', '※ 運賃はいまの世界情勢での値段。買った時点で、サーバーがもう一度計算し直します。');
 }
 
 // ---------- ECONOMY ----------
@@ -27900,10 +27800,11 @@ function wkwEconomyTab(body) {
   const w = wkwEl(body, 'div', 'wkn-card'); wkwEl(w, 'div', 'wkw-h', '稼ぐ');
   wkwEl(w, 'div', 'wkn-s', '現地でできる仕事です。1時間あたりの上限があり、待ち時間もあります。世界イベント・貿易・宇宙開発でも稼げます。');
   const here = me.region && !me.dest, r = wkwRegion(me.region);
-  const rr = wkwEl(w, 'div', 'wkw-row');
-  const wb = wkwBtn(rr, 'ミッション', 'main', () => wkwDo(() => wkwRpc('wk_world_work', { p_tx: wkwTx(), p_job: 'mission' }), x => 'ミッション達成 +' + wkwYen(x.pay || x.reward || x.amount || 0)));
-  wb.dataset.cool = 'mission'; wb.dataset.until = String((me.cd && me.cd.mission_at || 0) + WKW_JOB_CD.mission); wb.dataset.label = 'ミッション'; if (me.dest) wb.disabled = true;
-  const mb = wkwBtn(rr, '採掘・採取', 'main', () => wkwDo(() => wkwRpc('wk_world_work', { p_tx: wkwTx(), p_job: 'mine' }), x => '採取しました：' + (x.item ? wkwItemName(x.item) + ' ×' + (x.qty || '') : '')));
+  const rr = wkwEl(w, 'div', 'wkw-grid');
+  const a1 = wkwCoolBtn(rr, 'ミッション', 'm', (me.cd && me.cd.mission_at || 0) + WKW_JOB_CD.mission, () => wkwStartRun('stage'), 'WALL KICK で稼ぐ');
+  const a2 = wkwCoolBtn(rr, '害悪ボス討伐', 'b', (me.cd && me.cd.boss_at || 0) + WKW_JOB_CD.boss, () => wkwStartRun('boss'), '大きく稼ぐ');
+  if (me.dest) { a1.dataset.cool = ''; a2.dataset.cool = ''; a1.disabled = a2.disabled = true; }
+  const mb = wkwBtn(w, '採掘・採取', 'main', () => wkwDo(() => wkwRpc('wk_world_work', { p_tx: wkwTx(), p_job: 'mine' }), x => '採取しました：' + (x.item ? wkwItemName(x.item) + ' ×' + (x.qty || '') : '')));
   mb.dataset.cool = 'mine'; mb.dataset.until = String((me.cd && me.cd.mine_at || 0) + WKW_JOB_CD.mine); mb.dataset.label = '採掘・採取'; if (me.dest || !r || !(r.produces || []).length) { mb.dataset.cool = ''; mb.disabled = true; }
   if (r && !(r.produces || []).length) wkwEl(w, 'div', 'wkw-sub', 'ここ（' + r.name + '）には産出する資源がないので、採掘はできません。');
   wkwEl(w, 'div', 'wkw-sub', '今時間の稼ぎ：ミッション ' + wkwYen((me.cd && me.cd.mission_h) || 0));
@@ -28051,3 +27952,653 @@ function wkwStatusTab(body) {
   r2('オンライン', (w.online || 0) + '人 / 参加者 ' + (w.players || 0) + '人'); r2('通信', '定期的に確認（約8秒ごと・画面を開いている間だけ）');
   wkwEl(sv, 'div', 'wkw-sub', 'お金・位置・取引は、すべてサーバーが管理しています。この端末には保存していません。');
 }
+
+// ============================================================
+// 第2版：かんたんな画面・WALL KICK ミッション・移動中の演出
+// ============================================================
+WKW.run = null; WKW.tarea = 'jp'; WKW.more = false; WKW.lastRun = null;
+WKW_JOB_CD.boss = 120000;
+const WKW_JP_KEY = { 'jp-hokkaido': '北海道', 'jp-tohoku': '東北', 'jp-kanto': '関東', 'jp-chubu': '中部', 'jp-kinki': '近畿', 'jp-chugoku': '中国', 'jp-shikoku': '四国', 'jp-kyushu': '九州', 'jp-okinawa': '沖縄' };
+const WKW_AREA_KEY = { asia: /アジア|中東/, eu: /ヨーロッパ/, na: /北アメリカ/, sa: /南アメリカ/, af: /アフリカ/, oc: /オセアニア|オーストラリア/ };
+
+// ---------- 見た目の追加CSS ----------
+const wkwCss2 = document.createElement('style');
+wkwCss2.textContent = '.wkw-info{display:flex;flex-wrap:wrap;gap:2px 8px;font-size:10px;font-weight:800;color:#475569;margin:0 0 5px;padding:0 2px}.wkw-info b{color:#1E1E24}' +
+  '.wkw-top{margin-bottom:3px}.wkw-top .wkw-chip{font-size:12px;padding:2px 8px}' +
+  '.wkw-tabs .wkn-btn{display:flex;flex-direction:column;align-items:center;line-height:1.1;padding:3px 0 2px}.wkw-tabs .wkn-btn small{font-size:9px;font-weight:800;opacity:.85}' +
+  '.wkw-guide{background:#FFF7C2;border-color:#1E1E24}.wkw-guide .wkw-h{font-size:15px}.wkw-big{display:block;width:100%;padding:11px 8px;font-size:15px;margin-top:6px}' +
+  '.wkw-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}.wkw-act{font-family:inherit;font-weight:900;font-size:13px;padding:10px 4px;border:3px solid #1E1E24;border-radius:4px;box-shadow:3px 3px 0 #1E1E24;cursor:pointer;color:#1E1E24;line-height:1.25}' +
+  '.wkw-act small{display:block;font-size:10px;font-weight:800;opacity:.8;margin-top:2px}.wkw-act:active{transform:translate(2px,2px);box-shadow:1px 1px 0 #1E1E24}.wkw-act:disabled{opacity:.5;box-shadow:none}' +
+  '.wkw-act.m{background:#00E676}.wkw-act.b{background:#FF3B6B;color:#fff}.wkw-act.t{background:#38BDF8}.wkw-act.s{background:#FFD600}' +
+  '.wkw-chips{display:flex;flex-wrap:wrap;gap:5px}.wkw-chips .wkn-btn{padding:4px 8px;font-size:11px}' +
+  '.wkw-rgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}.wkw-rb{font-family:inherit;text-align:left;padding:6px 8px;border:3px solid #1E1E24;border-radius:4px;background:#fff;cursor:pointer;font-weight:900;font-size:12px;color:#1E1E24}' +
+  '.wkw-rb.on{background:#FFD600;box-shadow:2px 2px 0 #1E1E24}.wkw-rb.off{opacity:.5;background:#E2E8F0}.wkw-rb small{display:block;font-size:9px;font-weight:800;color:#475569}' +
+  '.wkw-rec{border:3px solid #1E1E24;border-radius:4px;background:#fff;padding:7px 8px;margin-bottom:6px;box-shadow:3px 3px 0 #1E1E24}.wkw-rec .tg{display:inline-block;padding:0 6px;border:2px solid #1E1E24;border-radius:3px;font-size:10px;font-weight:900;background:#FFD600;margin-right:4px}' +
+  '#wkw-runnote{margin:8px 0 0;padding:8px;border:3px solid #1E1E24;border-radius:4px;background:#FFF7C2;font-size:13px;font-weight:900;color:#1E1E24;text-align:center}' +
+  // 移動中の窓
+  '.wkw-win{position:relative;height:130px;border:3px solid #1E1E24;border-radius:6px;overflow:hidden;box-shadow:4px 4px 0 #1E1E24;background:linear-gradient(#6EC6FF,#D8F1FF)}' +
+  '.wkw-win.night{background:linear-gradient(#0B1030,#2B3A7A)}.wkw-win.sea{background:linear-gradient(#9BE0FF 0 52%,#1E88C8 52%)}.wkw-win.sea.night{background:linear-gradient(#0B1030 0 52%,#0F3F6B 52%)}' +
+  '.wkw-win.space{background:linear-gradient(#02010A,#1A1A4A)}.wkw-win.rail{background:linear-gradient(#9BD8FF 0 62%,#6BBF59 62%)}.wkw-win.rail.night{background:linear-gradient(#0B1030 0 62%,#1D3A22 62%)}' +
+  '.wkw-cloud{position:absolute;height:16px;width:54px;border-radius:12px;background:rgba(255,255,255,.92);animation:wkwcl 6s linear infinite}.wkw-cloud:before{content:"";position:absolute;left:10px;top:-8px;width:24px;height:16px;border-radius:12px;background:inherit}' +
+  '@keyframes wkwcl{from{transform:translateX(480px)}to{transform:translateX(-120px)}}' +
+  '.wkw-star{position:absolute;width:3px;height:3px;background:#fff;border-radius:50%;animation:wkwst 3s linear infinite}@keyframes wkwst{from{transform:translateY(-10px)}to{transform:translateY(150px)}}' +
+  '.wkw-veh{position:absolute;left:50%;top:50%;width:84px;height:44px;margin:-22px 0 0 -42px;animation:wkwbob 1.6s ease-in-out infinite}@keyframes wkwbob{50%{transform:translateY(-5px)}}' +
+  '.wkw-win.shake .wkw-veh{animation:wkwsh .12s linear infinite}@keyframes wkwsh{25%{transform:translate(-3px,2px)}75%{transform:translate(3px,-2px)}}' +
+  '.wkw-wave{position:absolute;left:0;right:0;bottom:0;height:46%;background:repeating-linear-gradient(90deg,rgba(255,255,255,.35) 0 14px,transparent 14px 34px);animation:wkwwv 1.2s linear infinite}@keyframes wkwwv{to{background-position:34px 0}}' +
+  '.wkw-ground{position:absolute;left:0;right:0;bottom:0;height:38%;background:repeating-linear-gradient(90deg,#4E9B43 0 20px,#7BD36B 20px 40px);animation:wkwwv .5s linear infinite}' +
+  '.wkw-pole{position:absolute;bottom:36%;width:6px;height:46px;background:#475569;animation:wkwcl 1.1s linear infinite}' +
+  '.wkw-hudline{position:absolute;left:6px;right:6px;bottom:4px;display:flex;justify-content:space-between;font-size:10px;font-weight:900;color:#fff;text-shadow:1px 1px 0 #1E1E24,-1px -1px 0 #1E1E24,1px -1px 0 #1E1E24,-1px 1px 0 #1E1E24}' +
+  '.wkw-stat{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;font-size:11px;font-weight:800}.wkw-stat b{font-size:13px}' +
+  '.wkw-log{max-height:150px;overflow-y:auto;font-size:11px;font-weight:800;display:flex;flex-direction:column;gap:3px}.wkw-log div{padding:3px 6px;border-left:4px solid #FFD600;background:#fff}' +
+  '.wkw-flash{position:absolute;left:8px;right:8px;top:8px;z-index:3;background:#1E1E24;color:#FFD600;border:2px solid #FFD600;border-radius:3px;font-size:11px;font-weight:900;padding:3px 6px;text-align:center;animation:wkwfl 3.4s ease forwards}@keyframes wkwfl{0%{opacity:0;transform:translateY(-8px)}10%,80%{opacity:1;transform:none}100%{opacity:0}}';
+document.head.appendChild(wkwCss2);
+
+// ---------- 画面の上の部分（かんたん表示） ----------
+function wkwHeader() {
+  const el = wkwScreen.querySelector('.wkw-top'); el.innerHTML = ''; const s = WKW.snap;
+  const info = wkwScreen.querySelector('.wkw-info') || (() => { const d = document.createElement('div'); d.className = 'wkw-info'; el.after(d); return d; })(); info.innerHTML = '';
+  const chip = (cls, label, val) => { const c = wkwEl(el, 'span', 'wkw-chip ' + cls); c.append(label + ' '); wkwEl(c, 'b', '', val); };
+  const kv = (label, val, cls) => { const c = wkwEl(info, 'span', ''); c.append(label + ' '); const b = wkwEl(c, 'b', cls || '', val); return b; };
+  if (s && s.joined && wkwOnline()) {
+    const reg = wkwRegion(s.me.region), mv = s.me.dest;
+    chip('', '現在地', mv ? '移動中 → ' + wkwRName(mv) : (reg ? reg.name : s.me.region)); chip('money', '所持金', wkwYen(s.me.money));
+    kv('世界時刻', wkwClock(wkwNow()), 'wkw-clock'); kv('世界', WKW.events.length ? '警戒（事件 ' + WKW.events.length + '）' : '平穏'); kv('オンライン', (s.world.online || 0) + '人'); kv('サーバー', '接続中');
+  } else chip(wkwOnline() ? '' : 'bad', 'サーバー', wkwOnline() ? (WKW.conn === 'fail' ? '接続失敗' : '接続中…') : '未接続');
+}
+function wkwTabsBar() {
+  const el = wkwScreen.querySelector('.wkw-tabs'); el.innerHTML = '';
+  const names = { map: '地図', travel: '移動', economy: 'お金', market: '市場', news: 'ニュース', space: '宇宙', history: '歴史', status: '自分' };
+  if (!wkwOnline() || !WKW.snap || !WKW.snap.joined) { el.style.display = 'none'; return; }
+  el.style.display = 'flex';
+  WKW_TABS.forEach(t => { const b = wkwBtn(el, '', WKW.tab === t[0] ? 'on' : '', () => { WKW.tab = t[0]; WKW.dirty = true; wkwTabEnter(); wkwRender(); }); b.textContent = ''; wkwEl(b, 'span', '', t[1]); wkwEl(b, 'small', '', names[t[0]]); b.title = WKW_TAB_FULL[t[0]]; });
+}
+
+// ---------- WALL KICK ミッション ----------
+function wkwTier(r) { const d = r ? r.dev : 50; return d >= 80 ? 'hard' : d >= 55 ? 'normal' : 'easy'; }
+function wkwPickBoss(r) {
+  const out = [], add = arc => (STORY_DATA[arc] || []).forEach((s, i) => { if (s.boss && !/秩序/.test(s.region || '')) out.push({ arc, idx: i, name: s.boss, place: s.name, region: s.region || '' }); });
+  add(r && r.area === 'space' ? 'space' : r && r.area === 'jp' ? 'japan' : 'world');
+  if (!out.length) add('japan');
+  const key = r && WKW_JP_KEY[r.id], rx = r && WKW_AREA_KEY[r.area];
+  const pref = out.filter(b => (key && b.region.indexOf(key) >= 0) || (rx && rx.test(b.region)));
+  const pool = pref.length ? pref : out; return pool[Math.floor(Math.random() * pool.length)];
+}
+function wkwPause() { WKW.open = false; clearInterval(WKW.poll); clearInterval(WKW.clock); wkwScreen.classList.add('hidden'); Array.from(wkwScreen.querySelectorAll('.wkw-modal')).forEach(m => m.remove()); }
+async function wkwStartRun(kind, ev, goal) {
+  const s = WKW.snap; if (!s || !s.joined) return; if (s.me.dest && kind !== 'practice') { wkwToast('移動中は挑戦できません', true); return; }
+  const r = wkwRegion(s.me.region); let tk = kind === 'boss' ? 'boss' : kind === 'event' ? 'event' : 'stage', game;
+  if (kind === 'event') tk = ev.kind === 'boss' ? 'event' : 'event';
+  const bossy = kind === 'boss' || (kind === 'event' && ev && ev.kind === 'boss');
+  if (kind !== 'practice') { try { await wkwRpc('wk_world_mission_start', { p_kind: tk }); } catch (e) { wkwToast(wkwErr(e), true); return; } }
+  game = bossy ? wkwPickBoss(kind === 'event' ? wkwRegion(ev.region) : r) : { tier: kind === 'practice' ? 'easy' : wkwTier(kind === 'event' ? wkwRegion(ev.region) : r) };
+  WKW.run = { kind, ev: ev || null, goal: goal || null, game, story: JSON.stringify(storyProgress), t0: Date.now() };
+  wkwPause(); lastSelectScreen = 'title';
+  try { if (bossy) startGame('story', game.arc, game.idx); else startGame(game.tier); }
+  catch (e) { WKW.run = null; wkwOpen(); wkwToast('ゲームを始められませんでした', true); }
+}
+function wkwRunCleanup() {
+  const run = WKW.run; WKW.run = null; if (!run) return;
+  try { const old = JSON.parse(run.story); Object.keys(storyProgress).forEach(k => { delete storyProgress[k]; }); Object.assign(storyProgress, old); localStorage.setItem('wallKickStoryProgress', JSON.stringify(storyProgress)); } catch (e) {}
+  const rt = document.querySelector('#screen-result .btn-retry'); if (rt) rt.style.display = '';
+  const note = document.getElementById('wkw-runnote'); if (note) note.style.display = 'none';
+}
+const wkw33BackToTitle = backToTitle;
+backToTitle = function () {
+  const had = !!WKW.run; wkw33BackToTitle.apply(this, arguments);
+  if (had) { const k = WKW.run.kind; wkwRunCleanup(); setTimeout(() => { wkwOpen(); if (k === 'practice') { WKW.tab = 'travel'; WKW.dirty = true; } }, 0); }
+};
+const wkw33ShowResult = showResult;
+showResult = function (isClear) {
+  const run = WKW.run; wkw33ShowResult.apply(this, arguments);
+  if (!run) return;
+  const rt = document.querySelector('#screen-result .btn-retry'); if (rt) rt.style.display = 'none';
+  const nx = document.getElementById('btn-next-story'); if (nx) nx.classList.add('hidden');
+  document.getElementById('btn-result-back').textContent = 'WORLD へ戻る';
+  let note = document.getElementById('wkw-runnote');
+  if (!note) { note = document.createElement('div'); note.id = 'wkw-runnote'; document.querySelector('#screen-result .btn-group').before(note); }
+  note.style.display = ''; note.textContent = '';
+  if (run.kind === 'practice') { note.textContent = '練習おつかれさま！（WORLD の報酬はありません）'; return; }
+  if (!isClear) { note.textContent = '失敗… WORLD の報酬はありません。もう一度ミッションから挑戦しよう'; return; }
+  note.textContent = 'WORLD に報告しています…';
+  const tx = wkwTx();
+  const p = run.kind === 'event' ? wkwRpc('wk_world_event_act', { p_tx: tx, p_event: run.ev.id, p_goal: run.goal, p_amount: 1 }) : wkwRpc('wk_world_work', { p_tx: tx, p_job: run.kind === 'boss' ? 'boss' : 'mission' });
+  p.then(x => {
+    const pay = x.pay != null ? x.pay : x.reward;
+    note.textContent = run.kind === 'boss' ? '害悪ボス討伐！ +' + wkwYen(pay) + (x.drop ? '　希少素材「' + wkwItemName(x.drop) + '」を手に入れた！' : '') : run.kind === 'event' ? '世界イベントに貢献！ +' + wkwYen(pay) + (x.resolved ? '　事件を解決した！' : '') : 'ミッション達成！ +' + wkwYen(pay);
+    WKW.rev = 0;
+  }).catch(e => { note.textContent = 'WORLD への報告に失敗：' + wkwErr(e); });
+};
+
+// ---------- 「いまやること」と大きなボタン ----------
+function wkwCoolBtn(parent, label, cls, until, fn, sub) {
+  const b = wkwEl(parent, 'button', 'wkw-act ' + cls); b.innerHTML = ''; b.append(label); if (sub) wkwEl(b, 'small', '', sub);
+  b.dataset.cool = 'x'; b.dataset.until = String(until); b.dataset.label = label; b.onclick = fn; b._sub = sub; return b;
+}
+function wkwActions(body) {
+  const me = WKW.snap.me, cd = me.cd || {}, moving = !!me.dest, r = wkwRegion(me.region);
+  const g = wkwEl(body, 'div', 'wkw-grid');
+  const a = wkwCoolBtn(g, 'ミッション', 'm', (cd.mission_at || 0) + WKW_JOB_CD.mission, () => wkwStartRun('stage'), 'WALL KICK で稼ぐ');
+  const bb = wkwCoolBtn(g, '害悪ボス討伐', 'b', (cd.boss_at || 0) + WKW_JOB_CD.boss, () => wkwStartRun('boss'), '大きく稼ぐ・レア素材');
+  const t = wkwEl(g, 'button', 'wkw-act t'); t.append('旅に出る'); wkwEl(t, 'small', '', '行き先と乗り物を選ぶ'); t.onclick = () => { WKW.tab = 'travel'; WKW.dirty = true; wkwTabEnter(); wkwRender(); };
+  const m = wkwEl(g, 'button', 'wkw-act s'); m.append('市場'); wkwEl(m, 'small', '', '買う・売る・送る'); m.onclick = () => { WKW.tab = 'market'; WKW.dirty = true; wkwTabEnter(); wkwRender(); };
+  if (moving) { a.dataset.cool = ''; bb.dataset.cool = ''; a.disabled = bb.disabled = true; }
+  return g;
+}
+function wkwGuide(body) {
+  const s = WKW.snap, me = s.me, r = wkwRegion(me.region), c = wkwEl(body, 'div', 'wkn-card wkw-guide');
+  wkwEl(c, 'div', 'wkw-sub', 'いまやること');
+  const evHere = !me.dest && WKW.events.find(e => e.region === me.region);
+  if (me.dest) {
+    wkwEl(c, 'div', 'wkw-h', '旅の途中です'); wkwEl(c, 'div', 'wkn-s', wkwRName(me.dest) + ' へ向かっています。窓の外や機内の様子を見てみよう。');
+    wkwBtn(c, '移動の画面を見る', 'main wkw-big', () => { WKW.tab = 'travel'; WKW.dirty = true; wkwRender(); });
+  } else if (evHere) {
+    wkwEl(c, 'div', 'wkw-h', '【緊急】' + evHere.title); wkwEl(c, 'div', 'wkn-s', evHere.descr + '　みんなで力を合わせて解決しよう！');
+    const act = (evHere.goals || []).find(g => g.type === 'act' && g.have < g.need);
+    if (act) wkwBtn(c, '挑戦する！（WALL KICK）', 'main wkw-big', () => wkwStartRun('event', evHere, act.key)); else wkwEl(c, 'div', 'wkw-sub', '残りの目標は、資材や寄付です。下の「世界イベント」から。');
+  } else if (!me.passport && (me.money >= 5000 || r && r.country !== '日本')) {
+    wkwEl(c, 'div', 'wkw-h', '海外へ行く準備をしよう'); wkwEl(c, 'div', 'wkn-s', '海外へ行くには、パスポートが要ります。');
+    wkwBtn(c, '移動の画面で、パスポートを取る', 'main wkw-big', () => { WKW.tab = 'travel'; WKW.dirty = true; wkwRender(); });
+  } else if (me.money < 3000) {
+    wkwEl(c, 'div', 'wkw-h', 'まずは、お金を稼ごう'); wkwEl(c, 'div', 'wkn-s', (r ? r.name : '') + 'で WALL KICK のミッションに挑戦！ クリアすると W がもらえます。');
+    wkwBtn(c, 'ミッションに挑戦', 'main wkw-big', () => wkwStartRun('stage'));
+  } else {
+    wkwEl(c, 'div', 'wkw-h', (r ? r.name : '') + 'にいます'); wkwEl(c, 'div', 'wkn-s', '稼ぐ・旅に出る・市場で取引する、どれもできます。宇宙開発に寄付して世界を進めるのもおすすめ。');
+    wkwBtn(c, '旅に出る', 'main wkw-big', () => { WKW.tab = 'travel'; WKW.dirty = true; wkwTabEnter(); wkwRender(); });
+  }
+}
+function wkwMapTab(body) {
+  wkwGuide(body); wkwActions(body);
+  wkwEl(body, 'div', 'wkw-h', '世界地図'); wkwMapView(body, WKW.regions, true);
+  if (WKW.sel) { const r = wkwRegion(WKW.sel); if (r) wkwRegionPanel(body, r); } else wkwEl(body, 'div', 'wkn-s', '地図の丸をタップすると、その地域の情報が出ます。');
+  wkwEventList(body, null); wkwTick();
+}
+// 地域パネルのミッションボタンは、上の大きなボタンに統一
+(function () {
+  const old = wkwRegionPanel;
+  wkwRegionPanel = function (body, r) {
+    old(body, r);
+    const p = body.querySelector('.wkw-panel'); if (!p) return; Array.from(p.querySelectorAll('button')).forEach(b => { if (b.dataset.cool) b.remove(); });
+  };
+})();
+
+// ============================================================
+// 移動：計画の画面と、移動中の演出
+// ============================================================
+const WKW_VEH = {
+  air: '<svg viewBox="0 0 84 44" width="84" height="44"><path d="M4 22 L34 18 L52 2 L60 2 L50 18 L74 16 Q82 22 74 28 L50 26 L60 42 L52 42 L34 26 Z" fill="#FFFFFF" stroke="#1E1E24" stroke-width="3" stroke-linejoin="round"/><circle cx="68" cy="21" r="2" fill="#38BDF8"/></svg>',
+  rail: '<svg viewBox="0 0 84 44" width="84" height="44"><path d="M4 34 L4 18 Q8 6 30 6 L76 6 Q80 6 80 12 L80 34 Z" fill="#F8FAFC" stroke="#1E1E24" stroke-width="3" stroke-linejoin="round"/><rect x="14" y="12" width="12" height="9" fill="#38BDF8" stroke="#1E1E24" stroke-width="2"/><rect x="32" y="12" width="12" height="9" fill="#38BDF8" stroke="#1E1E24" stroke-width="2"/><rect x="50" y="12" width="12" height="9" fill="#38BDF8" stroke="#1E1E24" stroke-width="2"/><rect x="4" y="26" width="76" height="4" fill="#E5484D"/><circle cx="20" cy="38" r="4" fill="#1E1E24"/><circle cx="64" cy="38" r="4" fill="#1E1E24"/></svg>',
+  ship: '<svg viewBox="0 0 84 44" width="84" height="44"><path d="M6 26 L78 26 L68 40 L16 40 Z" fill="#E5484D" stroke="#1E1E24" stroke-width="3" stroke-linejoin="round"/><rect x="24" y="12" width="36" height="14" fill="#F8FAFC" stroke="#1E1E24" stroke-width="3"/><rect x="32" y="2" width="14" height="10" fill="#FFD600" stroke="#1E1E24" stroke-width="3"/><circle cx="32" cy="19" r="2.5" fill="#38BDF8"/><circle cx="42" cy="19" r="2.5" fill="#38BDF8"/><circle cx="52" cy="19" r="2.5" fill="#38BDF8"/></svg>',
+  shuttle: '<svg viewBox="0 0 84 44" width="84" height="44"><g transform="rotate(-90 42 22)"><path d="M10 22 Q14 14 42 14 L66 14 L76 22 L66 30 L42 30 Q14 30 10 22Z" fill="#F8FAFC" stroke="#1E1E24" stroke-width="3" stroke-linejoin="round"/><path d="M30 14 L24 4 L40 14Z M30 30 L24 40 L40 30Z" fill="#E5484D" stroke="#1E1E24" stroke-width="3" stroke-linejoin="round"/><circle cx="56" cy="22" r="4" fill="#38BDF8" stroke="#1E1E24" stroke-width="2"/><path d="M10 22 L-4 16 L-4 28Z" fill="#FFD600" stroke="#1E1E24" stroke-width="2"><animate attributeName="d" dur=".2s" repeatCount="indefinite" values="M10 22 L-4 16 L-4 28Z;M10 22 L-12 18 L-12 26Z;M10 22 L-4 16 L-4 28Z"/></path></g></svg>'
+};
+const WKW_LOG = {
+  air: [[0, '搭乗が完了しました。まもなく出発します。'], [.06, '離陸しました。シートベルトのサインが消えました。'], [.18, '機内誌と、ドリンクのサービスが始まりました。'], [.38, '機内食のサービスです。今日のメニューは「和風ハンバーグ」。'], [.55, '窓の外に雲海が広がっています。きれい！'], [.72, '機長より：到着地の天気は良好です。'], [.88, 'まもなく着陸態勢に入ります。'], [.97, '着陸します。ご搭乗ありがとうございました。']],
+  rail: [[0, '発車しました。いってらっしゃい！'], [.15, '車窓に、街並みが流れていきます。'], [.35, '車内販売が回ってきました。'], [.55, 'トンネルを抜けました。景色が開けます。'], [.8, 'まもなく到着です。お忘れ物にご注意ください。'], [.97, 'ドアが開きます。']],
+  ship: [[0, '出港しました。汽笛が鳴ります。'], [.12, 'デッキに出ると、潮風が気持ちいい。'], [.3, 'カモメが船についてきています。'], [.5, '船内のレストランで食事ができます。'], [.7, '遠くに陸が見えてきました。'], [.9, '入港の準備をしています。']],
+  shuttle: [[0, '管制室：カウントダウン開始。'], [.04, 'リフトオフ！ 発射成功！'], [.2, '最大動圧を通過。機体が大きく揺れます。'], [.4, '大気圏を突破しました。'], [.6, '無重力です。窓の外に地球が見えます。'], [.85, '軌道に入りました。ドッキングの準備中。'], [.97, 'ドッキング完了。']]
+};
+const WKW_FLASH = {
+  air: [[.3, '乱気流です！ シートベルトを締めてください', 1], [.62, '眼下に島々が見えます']],
+  rail: [[.28, '踏切を通過！', 1], [.6, 'トンネルに入ります']],
+  ship: [[.35, '大きな波です！ 揺れます', 1], [.7, 'イルカの群れが並んで泳いでいます']],
+  shuttle: [[.12, '強い振動！ 機体が揺れています', 1], [.5, '太陽がまぶしい！']]
+};
+const WKW_FACT = ['地球の周りを回る宇宙ステーションは、約90分で地球を1周します。', '飛行機の窓が丸いのは、角があると力が集中して壊れやすいから。', '新幹線は、1964年に東海道新幹線として世界で初めて高速鉄道の営業を始めました。', '船の速さの単位「ノット」は、1時間に1海里（約1.85km）進む速さです。', 'ロケットが宇宙へ行くには、秒速約7.9km（第一宇宙速度）が必要です。'];
+function wkwRad(d) { return d * Math.PI / 180; }
+function wkwKm2(a, b) { const R = 6371, dl = wkwRad(b.lat - a.lat), dn = wkwRad(b.lon - a.lon), x = Math.sin(dl / 2) ** 2 + Math.cos(wkwRad(a.lat)) * Math.cos(wkwRad(b.lat)) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); }
+function wkwTrivia(rid) {
+  const r = wkwRegion(rid), all = []; ['japan', 'world'].forEach(a => (STORY_DATA[a] || []).forEach(s => { if (s.trivia) all.push(s); }));
+  const hit = r && all.find(s => s.name === r.name || (r.name.length > 1 && (s.name.indexOf(r.name) >= 0 || r.name.indexOf(s.name) >= 0)));
+  if (hit && !WKW.triviaMore) return hit; return all[Math.floor(Math.random() * all.length)];
+}
+
+// ---------- 移動中の画面 ----------
+function wkwMovingView(body, tr) {
+  const A = wkwRegion(tr.from_region), B = wkwRegion(tr.to_region), mode = tr.mode, night = (() => { const h = new Date(wkwNow() + 9 * 3600000).getUTCHours(); return h >= 19 || h < 5; })();
+  const km = A && B && B.area !== 'space' && A.area !== 'space' ? Math.round(wkwKm2(A, B)) : 0;
+  const win = wkwEl(body, 'div', 'wkw-win ' + (mode === 'ship' ? 'sea' : mode === 'rail' ? 'rail' : mode === 'shuttle' ? 'space' : '') + (night ? ' night' : ''));
+  if (mode === 'air') for (let i = 0; i < 4; i++) { const c = wkwEl(win, 'div', 'wkw-cloud'); c.style.top = (12 + i * 24) + 'px'; c.style.animationDelay = (-i * 1.6) + 's'; c.style.animationDuration = (5 + i) + 's'; c.style.opacity = night ? .35 : .95; }
+  if (mode === 'shuttle' || night) for (let i = 0; i < 16; i++) { const s = wkwEl(win, 'div', 'wkw-star'); s.style.left = (i * 6.4 + (i % 3) * 2) + '%'; s.style.animationDelay = (-i * .37) + 's'; s.style.animationDuration = (mode === 'shuttle' ? 1.2 : 6) + 's'; }
+  if (mode === 'ship') wkwEl(win, 'div', 'wkw-wave');
+  if (mode === 'rail') { wkwEl(win, 'div', 'wkw-ground'); for (let i = 0; i < 3; i++) { const p = wkwEl(win, 'div', 'wkw-pole'); p.style.animationDelay = (-i * .37) + 's'; } }
+  const v = wkwEl(win, 'div', 'wkw-veh'); v.innerHTML = WKW_VEH[mode] || WKW_VEH.air;
+  const hl = wkwEl(win, 'div', 'wkw-hudline'); wkwEl(hl, 'span', '').dataset.r = 'spd'; wkwEl(hl, 'span', '').dataset.r = 'alt';
+  win.dataset.a = String(tr.depart_ms); win.dataset.b = String(tr.arrive_ms); win.dataset.mode = mode; win.dataset.cls = tr.cls || ''; win.dataset.km = String(km); win.classList.add('wkw-scene');
+  win.dataset.f = A ? A.id : ''; win.dataset.t = B ? B.id : ''; win.dataset.seen = '-1'; win.dataset.fl = '-1';
+  const c = wkwEl(body, 'div', 'wkn-card'), h = wkwEl(c, 'div', 'wkw-row sb');
+  wkwEl(h, 'div', 'wkw-h', wkwRName(tr.from_region) + ' → ' + wkwRName(tr.to_region)); wkwEl(h, 'span', 'wkw-tag', (WKW_MODE[mode] || mode) + '・' + (tr.carrier || ''));
+  const bar = wkwEl(c, 'div', 'wkw-bar'), i = wkwEl(bar, 'i'); i.dataset.prog = String(tr.arrive_ms); i.dataset.a = String(tr.depart_ms);
+  const st = wkwEl(c, 'div', 'wkw-stat'); const cell = (k, r) => { const d = wkwEl(st, 'div', '', k + ' '); const b = wkwEl(d, 'b', '', ''); b.dataset.r = r; };
+  cell('到着まで', 'cd'); cell('進み具合', 'pct'); cell('残り距離', 'rem'); cell(mode === 'rail' ? '車窓' : mode === 'ship' ? '航路' : '眼下', 'over');
+  wkwEl(c, 'div', 'wkw-sub', '到着予定 世界時刻 ' + wkwClock(tr.arrive_ms) + '　ブラウザを閉じても大丈夫。到着はサーバーの時刻で決まります。');
+  // 路線図
+  const mc = wkwEl(body, 'div', 'wkn-card'); wkwEl(mc, 'div', 'wkw-h', '現在位置');
+  if (A && B && A.area !== 'space' && B.area !== 'space') {
+    const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'wkw-map'); svg.style.cssText += ';max-height:200px';
+    const x1 = A.lon, y1 = 90 - A.lat, x2 = B.lon, y2 = 90 - B.lat, mx = Math.min(x1, x2), Mx = Math.max(x1, x2), my = Math.min(y1, y2), My = Math.max(y1, y2);
+    const w = Math.max(40, Mx - mx + 30), hh = Math.max(24, My - my + 20), cx = (mx + Mx) / 2, cy = (my + My) / 2; const k = Math.max(w / 360, hh / 130, 0.12);
+    svg.setAttribute('viewBox', (cx - 180 * k) + ' ' + (cy - 65 * k) + ' ' + 360 * k + ' ' + 130 * k);
+    const mk = (tag, at, p) => { const e = document.createElementNS(NS, tag); for (const kk in at) e.setAttribute(kk, at[kk]); (p || svg).appendChild(e); return e; };
+    mk('rect', { x: -180, y: -50, width: 360, height: 300, fill: '#BFE6FF' });
+    WKW_LAND.forEach(poly => mk('polygon', { points: poly.map(p => p[0] + ',' + (90 - p[1])).join(' '), fill: '#FFF3C4', stroke: '#1E1E24', 'stroke-width': .6 * k, 'stroke-linejoin': 'round' }));
+    mk('line', { x1, y1, x2, y2, stroke: '#7C4DFF', 'stroke-width': 1.2 * k, 'stroke-dasharray': (3 * k) + ' ' + (2.4 * k) });
+    [[x1, y1, '#00E676'], [x2, y2, '#FF3B6B']].forEach(q => mk('circle', { cx: q[0], cy: q[1], r: 3 * k, fill: q[2], stroke: '#1E1E24', 'stroke-width': .9 * k }));
+    [[A, x1, y1], [B, x2, y2]].forEach(q => { const t = mk('text', { x: q[1], y: q[2] - 5 * k, 'text-anchor': 'middle', 'font-size': 7 * k, 'font-weight': 900, fill: '#1E1E24', stroke: '#fff', 'stroke-width': 1.4 * k, 'paint-order': 'stroke' }); t.textContent = q[0].name; });
+    const g = mk('g', { id: 'wkw-mk' }); mk('circle', { r: 4.2 * k, fill: '#FFD600', stroke: '#1E1E24', 'stroke-width': 1.1 * k }, g); mk('circle', { r: 7 * k, fill: 'none', stroke: '#FFD600', 'stroke-width': .8 * k, 'class': 'wkw-pulse' }, g);
+    svg.dataset.x1 = x1; svg.dataset.y1 = y1; svg.dataset.x2 = x2; svg.dataset.y2 = y2; svg.classList.add('wkw-route'); mc.appendChild(svg);
+  } else wkwEl(mc, 'div', 'wkn-s', B && B.area === 'space' ? 'ロケットは、地上から宇宙へまっすぐ向かっています。' : '');
+  // ログ
+  const lg = wkwEl(body, 'div', 'wkn-card'); wkwEl(lg, 'div', 'wkw-h', mode === 'rail' ? '車内アナウンス' : mode === 'ship' ? '船内の様子' : mode === 'shuttle' ? '管制・船内通信' : '機内の様子');
+  const lo = wkwEl(lg, 'div', 'wkw-log'); lo.id = 'wkw-log';
+  // 暇つぶし
+  const fn = wkwEl(body, 'div', 'wkn-card'); wkwEl(fn, 'div', 'wkw-h', '移動中にできること');
+  const gr = wkwEl(fn, 'div', 'wkw-grid');
+  const pr = wkwEl(gr, 'button', 'wkw-act m'); pr.append('WALL KICK 練習'); wkwEl(pr, 'small', '', '報酬なし・気軽に遊ぶ'); pr.onclick = () => wkwStartRun('practice');
+  const tv = wkwEl(gr, 'button', 'wkw-act s'); tv.append('旅の豆知識'); wkwEl(tv, 'small', '', '行き先の話'); tv.onclick = () => { WKW.triviaOn = true; WKW.triviaMore = WKW.triviaShown; WKW.triviaShown = true; WKW.dirty = true; wkwRender(); };
+  if (WKW.triviaOn) { const t = wkwTrivia(tr.to_region), q = wkwEl(fn, 'div', 'wkn-s'); q.style.marginTop = '6px'; q.textContent = t ? '【' + t.name + '】' + t.trivia : WKW_FACT[Math.floor(Math.random() * WKW_FACT.length)]; WKW.triviaMore = true; }
+  if (B) { const pv = wkwEl(fn, 'div', 'wkn-s'); pv.style.marginTop = '6px'; const st2 = WKW_STATE[B.state] || ['', '']; const ev = WKW.events.filter(e => e.region === B.id).length;
+    pv.textContent = '目的地の下見：' + B.name + '（' + st2[0] + '）　治安 ' + B.safety + '・経済 ' + B.economy + '・発展 ' + B.dev + (ev ? '　★事件が起きています！' : '') + ((B.produces || []).length ? '　産出：' + B.produces.map(wkwItemName).join('・') : ''); }
+  wkwTick();
+}
+
+// 秒ごとの更新（カウントダウン・進み具合・演出）
+function wkwTick() {
+  if (!WKW.open) return; const now = wkwNow();
+  wkwScreen.querySelectorAll('[data-cd]').forEach(e => { const t = Number(e.dataset.cd); e.textContent = t > now ? wkwDur(t - now) : '0秒'; });
+  wkwScreen.querySelectorAll('[data-prog]').forEach(e => { const a = Number(e.dataset.a), b = Number(e.dataset.prog); e.style.width = Math.max(0, Math.min(100, (now - a) / Math.max(1, b - a) * 100)) + '%'; });
+  const tr = WKW.snap && WKW.snap.travel;
+  if (tr && tr.status === 'moving' && now >= tr.arrive_ms && !WKW.arriving) { WKW.arriving = true; wkwRefresh(true).catch(() => {}).then(() => { WKW.arriving = false; }); }
+  const ck = wkwScreen.querySelector('.wkw-clock'); if (ck) ck.textContent = wkwClock(now);
+  wkwScreen.querySelectorAll('[data-cool]').forEach(b => {
+    if (!b.dataset.cool) return; const left = Number(b.dataset.until) - now;
+    if (b.dataset.cool === 'x') { b.disabled = left > 0; if (b.firstChild) b.firstChild.nodeValue = left > 0 ? b.dataset.label + '（あと' + Math.ceil(left / 1000) + '秒）' : b.dataset.label; }
+    else { b.disabled = left > 0; b.textContent = left > 0 ? b.dataset.label + '（あと' + Math.ceil(left / 1000) + '秒）' : b.dataset.label; }
+  });
+  const sc = wkwScreen.querySelector('.wkw-scene'); if (sc) wkwSceneTick(sc, now);
+}
+function wkwSceneTick(sc, now) {
+  const a = Number(sc.dataset.a), b = Number(sc.dataset.b), p = Math.max(0, Math.min(1, (now - a) / Math.max(1, b - a))), mode = sc.dataset.mode, km = Number(sc.dataset.km);
+  const q = k => wkwScreen.querySelector('[data-r="' + k + '"]'); let spd = 0, alt = '';
+  if (mode === 'air') { const ramp = Math.min(p / .08, (1 - p) / .08, 1); spd = Math.round(250 + 600 * Math.max(0, ramp)); alt = '高度 ' + Math.round(10500 * Math.max(0, ramp)).toLocaleString('ja-JP') + ' m'; }
+  else if (mode === 'rail') { const c = sc.dataset.cls; const top = /shin/i.test(c) ? 285 : /exp|lim/i.test(c) ? 130 : 70; const ramp = Math.min(p / .06, (1 - p) / .06, 1); spd = Math.round(top * Math.max(.2, ramp)); }
+  else if (mode === 'ship') { spd = 32 + Math.round(Math.sin(now / 3000) * 3); alt = '波 ' + (1 + Math.round(Math.abs(Math.sin(now / 2500)) * 2)) + ' m'; }
+  else { const ramp = Math.min(1, p / .6); spd = Math.round(800 + 27000 * ramp * ramp); alt = '高度 ' + Math.round(400 * Math.min(1, p / .8)).toLocaleString('ja-JP') + ' km'; }
+  if (q('spd')) q('spd').textContent = '速度 ' + spd.toLocaleString('ja-JP') + ' km/h'; if (q('alt')) q('alt').textContent = alt;
+  if (q('pct')) q('pct').textContent = Math.round(p * 100) + '%'; if (q('rem')) q('rem').textContent = km ? Math.max(0, Math.round(km * (1 - p))).toLocaleString('ja-JP') + ' km' : '—';
+  const A = wkwRegion(sc.dataset.f), B = wkwRegion(sc.dataset.t);
+  const mk = document.getElementById('wkw-mk'), rt = wkwScreen.querySelector('.wkw-route');
+  if (A && B && A.area !== 'space' && B.area !== 'space') {
+    const lat = A.lat + (B.lat - A.lat) * p, lon = A.lon + (B.lon - A.lon) * p;
+    if (mk && rt) mk.setAttribute('transform', 'translate(' + (A.lon + (B.lon - A.lon) * p) + ' ' + (90 - lat) + ')');
+    let best = null, bd = 1e9; WKW.regions.forEach(r => { if (r.area === 'space') return; const d = wkwKm2({ lat, lon }, r); if (d < bd) { bd = d; best = r; } });
+    if (q('over')) q('over').textContent = best && bd < (mode === 'air' ? 1300 : 600) ? best.name + ' のあたり' : (mode === 'rail' ? '田園風景' : '海の上');
+  } else if (q('over')) q('over').textContent = p < .4 ? '大気圏' : p < .8 ? '宇宙空間' : '軌道';
+  const logs = WKW_LOG[mode] || WKW_LOG.air, n = logs.filter(l => l[0] <= p).length, lo = document.getElementById('wkw-log');
+  if (lo && Number(lo.dataset.n || -1) !== n) { lo.dataset.n = String(n); lo.innerHTML = ''; logs.filter(l => l[0] <= p).reverse().forEach(l => wkwEl(lo, 'div', '', l[1])); }
+  const fl = WKW_FLASH[mode] || [], done = fl.filter(f => f[0] <= p).length, seen = Number(sc.dataset.fl);
+  if (seen < 0) sc.dataset.fl = String(done); else if (done > seen) { sc.dataset.fl = String(done); const f = fl[done - 1], d = wkwEl(sc, 'div', 'wkw-flash', f[1]); setTimeout(() => d.remove(), 3500); if (f[2]) { sc.classList.add('shake'); setTimeout(() => sc.classList.remove('shake'), 2200); } }
+}
+
+// ---------- 移動の計画（かんたん3ステップ） ----------
+function wkwTravelTab(body) {
+  const s = WKW.snap, me = s.me, tr = s.travel;
+  if (me.dest && tr) { wkwMovingView(body, tr); return; }
+  const here = wkwRegion(me.region), dest = WKW.qto ? wkwRegion(WKW.qto) : null;
+  const c1 = wkwEl(body, 'div', 'wkn-card'); wkwEl(c1, 'div', 'wkw-h', '① どこへ行く？'); wkwEl(c1, 'div', 'wkw-sub', '出発地：' + (here ? here.name : me.region));
+  const ar = wkwEl(c1, 'div', 'wkw-chips'); ar.style.margin = '5px 0';
+  Object.keys(WKW_AREA).forEach(a => wkwBtn(ar, WKW_AREA[a], WKW.tarea === a ? 'on' : '', () => { WKW.tarea = a; WKW.dirty = true; wkwRender(); }));
+  const gr = wkwEl(c1, 'div', 'wkw-rgrid');
+  WKW.regions.filter(r => r.area === WKW.tarea && r.id !== me.region).forEach(r => {
+    const b = wkwEl(gr, 'button', 'wkw-rb' + (WKW.qto === r.id ? ' on' : '') + (r.open ? '' : ' off')); b.append(r.name);
+    wkwEl(b, 'small', '', !r.open ? '閉鎖・未開放' : r.entry === 'domestic' ? '国内' : r.entry === 'visa' ? 'パスポート＋ビザ' : 'パスポート');
+    b.onclick = () => { WKW.qto = r.id; WKW.quote = null; WKW.more = false; WKW.dirty = true; wkwQuote(); wkwRender(); };
+  });
+  if (!dest) { wkwEl(body, 'div', 'wkn-s', '行き先を選ぶと、おすすめの行き方が出ます。'); return; }
+  const need = dest.entry !== 'domestic', hasVisa = (me.visas || {})[dest.country] > wkwNow();
+  const c2 = wkwEl(body, 'div', 'wkn-card'); wkwEl(c2, 'div', 'wkw-h', '② 書類');
+  if (!need) wkwEl(c2, 'div', 'wkn-s', '✔ ' + dest.name + 'は国内なので、書類はいりません。');
+  else {
+    wkwEl(c2, 'div', 'wkn-s', (me.passport ? '✔' : '✖') + ' パスポート' + (dest.entry === 'visa' ? '　' + (hasVisa ? '✔' : '✖') + ' ' + dest.country + 'のビザ' : ''));
+    if (!me.passport) wkwBtn(c2, 'パスポートを取る（手数料あり）', 'main wkw-big', () => wkwConfirm('パスポート申請', ['手数料が所持金から引かれます。', '一度取れば、ずっと使えます。'], '申請する', () => wkwDo(() => wkwRpc('wk_world_apply', { p_tx: wkwTx(), p_kind: 'passport' }), 'パスポートを取得しました')));
+    else if (dest.entry === 'visa' && !hasVisa) wkwBtn(c2, dest.country + 'のビザを取る（手数料あり）', 'main wkw-big', () => wkwConfirm('ビザ申請', ['手数料が所持金から引かれます。', 'ビザには滞在できる期限があります。'], '申請する', () => wkwDo(() => wkwRpc('wk_world_apply', { p_tx: wkwTx(), p_kind: 'visa', p_country: dest.country }), 'ビザを取得しました')));
+  }
+  const q = WKW.quote; const c3 = wkwEl(body, 'div', 'wkn-card'); wkwEl(c3, 'div', 'wkw-h', '③ どうやって行く？');
+  if (!q || q.loading) { wkwEl(c3, 'div', 'wkn-s', '運賃を調べています…'); return; }
+  if (q.err) { wkwEl(c3, 'div', 'wkn-s', q.err); return; }
+  const opts = (q.options || []), oks = opts.filter(o => o.ok);
+  if (!oks.length) { wkwEl(c3, 'div', 'wkn-s', opts.length ? '今は行けません：' + (opts[0].why || '') : 'この区間に使える乗り物がありません。'); }
+  const by = (f, tie) => oks.slice().sort((x, y) => f(x) - f(y) || tie(x) - tie(y))[0];
+  const recs = oks.length ? [['いちばん安い', by(o => o.price, o => o.dur_ms)], ['いちばん速い', by(o => o.dur_ms, o => o.price)], ['いちばん快適', by(o => -(o.comfort || 0), o => o.price)]] : [];
+  const seen = new Set();
+  recs.forEach(rc => { const o = rc[1]; if (!o) return; const key = o.mode + o.cls + o.carrier; if (seen.has(key)) { const prev = c3.querySelector('[data-k="' + key + '"] .tgs'); if (prev) prev.append(' ' + rc[0]); return; } seen.add(key);
+    const d = wkwEl(c3, 'div', 'wkw-rec'); d.dataset.k = key; const t = wkwEl(d, 'div', 'wkw-row sb'); const tg = wkwEl(t, 'span', 'tgs'); wkwEl(tg, 'span', 'tg', rc[0]);
+    wkwEl(t, 'b', '', wkwYen(o.price)); wkwEl(d, 'div', 'wkw-h', (WKW_MODE[o.mode] || o.mode) + '　' + (o.carriername || '') + ' ' + (o.clsname || ''));
+    wkwEl(d, 'div', 'wkw-sub', '所要 ' + wkwDur(o.dur_ms) + '　快適さ ' + '★'.repeat(Math.max(1, o.comfort || 1)));
+    wkwBtn(d, 'これで行く', 'main wkw-big', () => wkwBuy(o, q, me)); });
+  if (opts.length) wkwBtn(c3, WKW.more ? '▲ くわしい選びかたを閉じる' : '▼ 乗り物・航空会社・座席をくわしく選ぶ', 'small', () => { WKW.more = !WKW.more; WKW.dirty = true; wkwRender(); });
+  if (WKW.more) wkwOptionPicker(c3, q, me);
+  wkwEl(c3, 'div', 'wkw-sub', '※ 運賃は、距離・燃料・需要・季節・世界情勢で変わります。買う時にサーバーが計算し直します。');
+}
+function wkwBuy(o, q, me) {
+  wkwConfirm('出発手続き', [wkwRName(me.region) + ' → ' + wkwRName(q.to), (o.carriername || o.mname) + '・' + (o.clsname || ''), '運賃 ' + wkwYen(o.price) + '　所要 ' + wkwDur(o.dur_ms), '買うとすぐに出発します。お金や書類が足りないときは、サーバーが断ります。'], 'チケットを買って出発', () =>
+    wkwDo(() => wkwRpc('wk_world_travel', { p_tx: wkwTx(), p_to: q.to, p_mode: o.mode, p_cls: o.cls, p_carrier: o.carrier || null }).then(r => { WKW.tab = 'travel'; WKW.triviaOn = false; WKW.triviaShown = false; return r; }), '出発しました！'));
+}
+function wkwOptionPicker(c2, q, me) {
+  const opts = q.options || [], modes = ['air', 'rail', 'ship', 'shuttle'].filter(m => opts.some(o => o.mode === m));
+  if (modes.length && !modes.includes(WKW.mode)) WKW.mode = modes[0];
+  const seg = wkwEl(c2, 'div', 'wkw-seg'); seg.style.marginTop = '6px'; modes.forEach(m => wkwBtn(seg, WKW_MODE[m], WKW.mode === m ? 'on' : '', () => { WKW.mode = m; WKW.dirty = true; wkwRender(); }));
+  let list = opts.filter(o => o.mode === WKW.mode);
+  if (WKW.mode === 'air') { const cs = []; list.forEach(o => { if (!cs.find(x => x[0] === o.carrier)) cs.push([o.carrier, o.carriername]); }); if (!cs.find(x => x[0] === WKW.carrier)) WKW.carrier = cs[0] ? cs[0][0] : '';
+    const sg = wkwEl(c2, 'div', 'wkw-seg'); sg.style.marginTop = '5px'; cs.forEach(x => wkwBtn(sg, x[1], WKW.carrier === x[0] ? 'on' : '', () => { WKW.carrier = x[0]; WKW.dirty = true; wkwRender(); })); list = list.filter(o => o.carrier === WKW.carrier); }
+  const sp = wkwEl(c2, 'div', ''); sp.style.height = '6px';
+  list.forEach(o => { const d = wkwEl(c2, 'div', 'wkw-opt' + (o.ok ? '' : ' off')), l = wkwEl(d, 'div', ''); wkwEl(l, 'div', 'wkw-h', (o.clsname || o.mname) + (o.mode === 'air' ? '' : '（' + o.mname + '）'));
+    wkwEl(l, 'div', 'wkw-sub', '所要 ' + wkwDur(o.dur_ms) + '　快適さ ' + '★'.repeat(Math.max(1, o.comfort || 1))); if (!o.ok) wkwEl(l, 'div', 'wkw-sub wkw-ng', o.why || '利用できません');
+    const r = wkwEl(d, 'div', ''); r.style.textAlign = 'right'; wkwEl(r, 'div', 'wkw-h', wkwYen(o.price)); const b = wkwBtn(r, o.ok ? 'チケット購入' : '不可', 'small', () => wkwBuy(o, q, me)); if (!o.ok) b.disabled = true; });
+}
+
+/* SPLIT34 */
+// ============================================================
+// 混沌篇 ラスト「記録の終わり」
+// ・最後の2話は、かなり難しい（混沌の主は体力が約2倍・途中から加速）
+// ・クリア後に、章ごとの回想 → 倒した敵たちの最後の言葉 → 「地獄変」の始まり（ツヅリが連れ去られる）
+// ・BGM は ending.mp3（game.js と同じ場所）。無いときは、効果音だけで進める
+// ・保存：wallKickChaosEnd（既存のセーブとは別）
+// ============================================================
+const WKE_KEY = 'wallKickChaosEnd';
+const WKE_BGM = 'ending.mp3';
+const WKE_FINAL = '混沌の主・カオス';
+const wkeData = (function () {
+  let o = {};
+  try { o = JSON.parse(localStorage.getItem(WKE_KEY) || '{}') || {}; } catch (e) { o = {}; }
+  return { cleared: o.cleared === true, seen: Math.max(0, Math.floor(Number(o.seen) || 0)) };
+})();
+function wkeSave() { try { localStorage.setItem(WKE_KEY, JSON.stringify(wkeData)); } catch (e) {} }
+
+// ---------- 最後の2話を、かなり難しく ----------
+const wke34Cfg = buildStoryConfig;
+buildStoryConfig = function (arc, idx) {
+  const c = wke34Cfg.apply(this, arguments);
+  if (arc === 'chaos' && idx >= STORY_DATA.chaos.length - 2) {
+    Object.assign(c, { spikeBandChance: 0.74, minSpikes: 6, maxSpikes: 9, movingSpikeChance: 0.72, batChance: 0.86, birdInterval: 84, archerChance: 0.64 });
+  }
+  return c;
+};
+const wke34Ease = easeBossDifficulty;
+easeBossDifficulty = function () {
+  wke34Ease.apply(this, arguments);
+  const b = activeBoss;
+  if (gameState !== 'playing' || !b || b.name !== WKE_FINAL || currentDifficulty !== 'story' || currentStoryArc !== 'chaos') return;
+  if (!b._wke) { b._wke = true; b.maxHp = b.hp = Math.max(b.maxHp + 5, Math.round(b.maxHp * 1.7)); b._sinMax = b.maxHp; b._wkePt = b.shootTimer; updateBossHpUi(); }
+  const p2 = b.hp * 2 <= b.maxHp;
+  if (p2 && !b._wkeP2) { b._wkeP2 = true; b.vx *= 1.25; jfx.push({ type: 'banner', text: '混沌が、加速する', sub: '第二形態', color: '#F472B6', t: 0, total: 84 }); }
+  if (b._wkePt === undefined) b._wkePt = b.shootTimer;
+  if (b.shootTimer > b._wkePt + 1) { b.shootTimer = Math.max(20, Math.round(b.shootTimer * (p2 ? 0.55 : 0.78))); b._pt = b.shootTimer; }
+  b._wkePt = b.shootTimer;
+  const mul = p2 ? 1.38 : 1.18;
+  for (const q of projectiles) { if (q.eased && !q.wke && !q.reflected && (q.type === 'bossOrb' || q.type === 'bossSpread')) { q.vx *= mul; q.vy *= mul; q.wke = true; } }
+  for (const lz of bossLasers) { if (lz.eased && !lz.wke) { lz.timer = Math.max(14, lz.timer - (p2 ? 12 : 6)); lz.wke = true; } }
+};
+
+// ---------- エンディング用の画面 ----------
+const wkeLayer = document.createElement('div');
+wkeLayer.id = 'wke-layer';
+wkeLayer.style.cssText = 'position:absolute;inset:0;z-index:99999;background:#000;display:none;overflow:hidden;touch-action:manipulation;';
+const wkeCv = document.createElement('canvas');
+wkeCv.width = 420; wkeCv.height = 720; wkeCv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;';
+const wkeSkip = document.createElement('button');
+wkeSkip.type = 'button'; wkeSkip.textContent = 'SKIP ▶▶';
+wkeSkip.style.cssText = 'position:absolute;right:12px;top:12px;z-index:2;background:rgba(0,0,0,.55);color:#fff;border:2px solid #fff;border-radius:3px;padding:5px 12px;font-weight:900;font-size:12px;cursor:pointer;';
+wkeLayer.append(wkeCv, wkeSkip);
+document.getElementById('game-wrapper').appendChild(wkeLayer);
+const wkeC = wkeCv.getContext('2d');
+let wkeBusy = false;
+const WKE = { freeze: null };
+
+const WKE_HUE = [265, 300, 28, 18, 150, 190, 330, 0];
+const WKE_SAY = [
+  ['傾きの番人・グラヴィ', '……思い出した。\n守れと言ったのは、\n自分自身だった。'],
+  ['裂け目の王・ブレイク', '壊したあとにも、\n地面は、あった。\nそれだけで、よかった。'],
+  ['朽ちた守衛機・ゼロワン', '命令、更新。\n……守るものは、\nここに、いる。'],
+  ['古代工場長・アルケー', '設計図は、渡せたな。\n……あとは、\nおまえたちが作れ。'],
+  ['試作の獣・プロトワン', 'ガ……ガ……\nかんせい？\n……うん。これで、いい。'],
+  ['模倣者・ミラージュ', 'これが、私の形。\n……借り物じゃ、\nない。'],
+  ['均衡喰らい・ノイズ', 'ごちそうさま。\n……混ざった味が、\nいちばん、すきだった。'],
+  ['混沌の主・カオス', '間は、見つかったか。\n……なら、明日は、\nおまえたちのものだ。']
+];
+const WKE_STAR = [[70, 100], [150, 62], [250, 84], [340, 58], [110, 190], [210, 140], [310, 176], [210, 236]];
+function wkeRnd(seed) { let a = seed | 0; return function () { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const wkeCl = (v, a, b) => Math.max(a, Math.min(b, v));
+const wkeEase = v => { v = wkeCl(v, 0, 1); return v * v * (3 - 2 * v); };
+const wkeFont = s => '900 ' + s + 'px "M PLUS Rounded 1c", sans-serif';
+function wkeText(str, x, y, size, color, alpha, align) {
+  const c = wkeC; c.save(); c.globalAlpha = wkeCl(alpha === undefined ? 1 : alpha, 0, 1); c.font = wkeFont(size); c.textAlign = align || 'center'; c.textBaseline = 'middle'; c.fillStyle = color || '#fff'; c.fillText(str, x, y); c.restore();
+}
+function wkePara(str, y, size, color, alpha, maxW, box) {
+  const c = wkeC; c.save(); c.font = wkeFont(size); const lines = [];
+  str.split('\n').forEach(par => { let cur = ''; for (const ch of par) { if (c.measureText(cur + ch).width > (maxW || 340) && cur) { lines.push(cur); cur = ch; } else cur += ch; } lines.push(cur); });
+  const lh = size * 1.7, h = lines.length * lh;
+  if (box) { c.globalAlpha = wkeCl(alpha, 0, 1) * 0.55; c.fillStyle = '#000'; c.fillRect(20, y - lh * 0.6, 380, h + lh * 0.2); }
+  c.restore(); lines.forEach((l, i) => wkeText(l, 210, y + i * lh + lh * 0.1, size, color, alpha));
+}
+function wkeSky(k) {
+  const c = wkeC, g = c.createLinearGradient(0, 0, 0, 720), m = (a, b) => Math.round(a + (b - a) * k);
+  g.addColorStop(0, 'rgb(' + m(10, 34) + ',' + m(6, 24) + ',' + m(32, 78) + ')'); g.addColorStop(0.62, 'rgb(' + m(30, 132) + ',' + m(18, 56) + ',' + m(72, 118) + ')'); g.addColorStop(1, 'rgb(' + m(60, 255) + ',' + m(30, 176) + ',' + m(84, 112) + ')');
+  c.fillStyle = g; c.fillRect(0, 0, 420, 720);
+}
+function wkeStars(a, tw) {
+  const r = wkeRnd(7), c = wkeC; c.save();
+  for (let i = 0; i < 70; i++) { const x = r() * 420, y = r() * 430, s = 1 + r() * 2, ph = r() * 6; c.globalAlpha = wkeCl(a, 0, 1) * (0.35 + 0.65 * Math.abs(Math.sin(tw * 1.3 + ph))); c.fillStyle = '#fff'; c.fillRect(x, y, s, s); }
+  c.restore();
+}
+function wkeGround(dark) {
+  const c = wkeC; c.save();
+  c.fillStyle = dark ? '#12060A' : '#1E1B2E'; c.fillRect(0, 610, 420, 110);
+  c.fillStyle = dark ? '#2A0F14' : '#2E2A4A'; c.fillRect(0, 610, 420, 6);
+  c.fillStyle = dark ? '#1C0A0E' : '#2A2646'; c.fillRect(0, 0, 58, 612); c.strokeStyle = dark ? '#3A141A' : '#4A4570'; c.lineWidth = 2;
+  for (let y = 24; y < 612; y += 34) { c.beginPath(); c.moveTo(0, y); c.lineTo(58, y); c.stroke(); }
+  c.beginPath(); c.moveTo(58, 0); c.lineTo(58, 612); c.stroke(); c.restore();
+}
+function wkeNinja(x, y, a) {
+  const c = wkeC; c.save(); c.globalAlpha = a; c.lineWidth = 3; c.strokeStyle = '#1E1E24';
+  c.fillStyle = '#E5484D'; c.beginPath(); c.moveTo(x - 10, y - 30); c.lineTo(x - 30, y - 22); c.lineTo(x - 24, y - 14); c.lineTo(x - 8, y - 22); c.closePath(); c.fill(); c.stroke();
+  c.fillStyle = '#26262E'; c.beginPath(); c.roundRect ? c.roundRect(x - 11, y - 34, 22, 32, 5) : c.rect(x - 11, y - 34, 22, 32); c.fill(); c.stroke();
+  c.beginPath(); c.arc(x, y - 44, 12, 0, 7); c.fill(); c.stroke();
+  c.fillStyle = '#E5484D'; c.fillRect(x - 12, y - 50, 24, 5); c.fillStyle = '#fff'; c.fillRect(x - 8, y - 45, 16, 5); c.fillStyle = '#1E1E24'; c.fillRect(x - 5, y - 44, 3, 3); c.fillRect(x + 2, y - 44, 3, 3);
+  c.restore();
+}
+function wkeTsuzuri(x, y, a, book) {
+  const c = wkeC; c.save(); c.globalAlpha = a; c.lineWidth = 3; c.strokeStyle = '#1E1E24';
+  c.fillStyle = '#C4B5FD'; c.beginPath(); c.moveTo(x - 11, y - 34); c.lineTo(x + 11, y - 34); c.lineTo(x + 15, y - 2); c.lineTo(x - 15, y - 2); c.closePath(); c.fill(); c.stroke();
+  c.fillStyle = '#FFE4C4'; c.beginPath(); c.arc(x, y - 46, 12, 0, 7); c.fill(); c.stroke();
+  c.fillStyle = '#4C1D95'; c.beginPath(); c.arc(x, y - 49, 13, Math.PI, 0); c.fill(); c.stroke(); c.fillRect(x - 14, y - 49, 5, 16); c.fillRect(x + 9, y - 49, 5, 16);
+  c.fillStyle = '#1E1E24'; c.fillRect(x - 5, y - 46, 3, 4); c.fillRect(x + 2, y - 46, 3, 4);
+  c.fillStyle = '#FF3B6B'; c.fillRect(x - 8, y - 35, 16, 4);
+  if (book) { c.fillStyle = '#FFFDF0'; c.fillRect(x + 6, y - 26, 16, 12); c.strokeRect(x + 6, y - 26, 16, 12); c.beginPath(); c.moveTo(x + 14, y - 26); c.lineTo(x + 14, y - 14); c.stroke(); }
+  c.restore();
+}
+function wkeOrb(x, y, r, hue, a) {
+  const c = wkeC, g = c.createRadialGradient(x, y, 0, x, y, r * 2.4); g.addColorStop(0, 'hsla(' + hue + ',90%,85%,' + a + ')'); g.addColorStop(0.35, 'hsla(' + hue + ',90%,62%,' + a * 0.7 + ')'); g.addColorStop(1, 'hsla(' + hue + ',90%,50%,0)');
+  c.save(); c.fillStyle = g; c.beginPath(); c.arc(x, y, r * 2.4, 0, 7); c.fill(); c.fillStyle = 'hsla(' + hue + ',100%,92%,' + a + ')'; c.beginPath(); c.arc(x, y, r * 0.5, 0, 7); c.fill(); c.restore();
+}
+// 1. 回想（激しい頭サビ）
+function wkeRecap(t) {
+  const c = wkeC, seg = 23 / 4, ch = Math.min(3, Math.floor(t / seg)), lt = t - ch * seg, cut = Math.floor(lt / 0.72), ph = lt % 0.72, r = wkeRnd(ch * 97 + cut * 13 + 5), pal = WKC_PAL[ch];
+  const g = c.createLinearGradient(0, 0, 0, 720); g.addColorStop(0, pal.bgTop); g.addColorStop(1, pal.bgBottom); c.fillStyle = g; c.fillRect(0, 0, 420, 720);
+  c.save(); const sh = Math.exp(-ph * 7) * 14; c.translate((r() - .5) * sh, (r() - .5) * sh);
+  c.strokeStyle = pal.wallLight; c.fillStyle = pal.wallColor; c.lineWidth = 3;
+  if (ch === 0) { for (let i = 0; i < 9; i++) { const x = r() * 420, y = ((r() * 720) + lt * 160 * (0.5 + r())) % 760 - 20, w = 24 + r() * 50, a = r() * 3; c.save(); c.translate(x, y); c.rotate(a + lt); c.fillRect(-w / 2, -w / 3, w, w * 0.66); c.strokeRect(-w / 2, -w / 3, w, w * 0.66); c.restore(); }
+    c.beginPath(); let x = 210, y = 0; c.moveTo(x, y); for (let i = 0; i < 9; i++) { x += (r() - .5) * 90; y += 80; c.lineTo(x, y); } c.lineWidth = 6; c.strokeStyle = '#fff'; c.stroke(); }
+  else if (ch === 1) { for (let i = 0; i < 4; i++) { const x = r() * 420, y = 120 + r() * 480, R = 40 + r() * 70, n = 12; c.save(); c.translate(x, y); c.rotate(lt * (i % 2 ? 1 : -1)); c.beginPath(); for (let k = 0; k < n * 2; k++) { const a = k / (n * 2) * Math.PI * 2, rr = k % 2 ? R * 0.82 : R; c.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } c.closePath(); c.fill(); c.stroke(); c.beginPath(); c.arc(0, 0, R * 0.3, 0, 7); c.stroke(); c.restore(); } }
+  else if (ch === 2) { c.strokeStyle = pal.wallLight; c.lineWidth = 1.5; for (let x = 0; x < 420; x += 30) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, 720); c.stroke(); } for (let y = 0; y < 720; y += 30) { c.beginPath(); c.moveTo(0, y); c.lineTo(420, y); c.stroke(); }
+    c.lineWidth = 3; for (let i = 0; i < 7; i++) { const x = r() * 330, y = 60 + r() * 560, w = 40 + r() * 90, h = 30 + r() * 80, p = wkeEase(ph / 0.5); c.strokeRect(x, y, w * p, h * p); if (p > .99) { c.globalAlpha = .35; c.fillRect(x, y, w, h); c.globalAlpha = 1; } } }
+  else { for (let i = 0; i < 9; i++) { c.beginPath(); c.arc(210, 360, 30 + i * 36 + ph * 60, 0, 7); c.lineWidth = 3 + (i % 3) * 2; c.strokeStyle = i % 2 ? '#FDE68A' : '#A78BFA'; c.stroke(); } c.fillStyle = 'rgba(255,255,255,.12)'; c.fillRect(0, 0, 210, 720); }
+  c.restore();
+  if (ph < 0.08) { c.fillStyle = 'rgba(255,255,255,' + (0.55 * (1 - ph / 0.08)) + ')'; c.fillRect(0, 0, 420, 720); }
+  const fa = wkeCl(lt / 0.5, 0, 1);
+  wkeText(WKC_CHAPTERS[ch].no, 210, 92, 14, '#E9D5FF', fa); wkeText('「' + WKC_CHAPTERS[ch].title + '」', 210, 128, 26, '#fff', fa);
+  wkePara(WKC_CHAPTERS[ch].ending, 470, 14.5, '#fff', wkeCl((lt - 1.2) / 0.6, 0, 1) * wkeCl((seg - lt) / 0.4, 0, 1), 330, true);
+}
+// 2〜3. 静かな空と、敵たちの最後の言葉
+function wkeCalm(t) {
+  const c = wkeC, k = t < 50 ? wkeCl((t - 23) / 27, 0, 1) * 0.18 : 0.18 + wkeCl((t - 50) / 110, 0, 1) * 0.82;
+  wkeSky(k); wkeStars(1 - k * 0.8, t);
+  if (k > 0.3) { c.save(); const sy = 612 - wkeCl((k - 0.3) / 0.7, 0, 1) * 64; const g = c.createRadialGradient(300, sy, 0, 300, sy, 150); g.addColorStop(0, 'rgba(255,220,150,.85)'); g.addColorStop(1, 'rgba(255,160,100,0)'); c.fillStyle = g; c.beginPath(); c.arc(300, sy, 150, 0, 7); c.fill(); c.fillStyle = '#FFE9A8'; c.beginPath(); c.arc(300, sy, 24, 0, 7); c.fill(); c.restore(); }
+  wkeGround(false);
+  const ca = wkeCl((t - 25) / 1.5, 0, 1); wkeNinja(236, 610, ca); wkeTsuzuri(194, 610, ca, true);
+  if (t < 50) {
+    const lines = [[26, 33, 'ツヅリ「……終わったね。」'], [34, 42, 'ツヅリ「秩序も、混沌も、\nみんな、ここに居た人たちの\n形だったんだ。」'], [43, 49.6, 'ツヅリ「……聞こえる？\nみんなの、最後の声。」']];
+    lines.forEach(l => { const a = wkeCl((t - l[0]) / 0.8, 0, 1) * wkeCl((l[1] - t) / 0.8, 0, 1); if (a > 0) wkePara(l[2], 270, 17, '#fff', a, 330, true); });
+    return;
+  }
+  const slot = 13.5, i = Math.floor((t - 50) / slot), u = t - 50 - i * slot, hue = WKE_HUE;
+  // すでに星になった敵
+  for (let j = 0; j < Math.min(8, t < 50 + 8 * slot ? i : 8); j++) { const p = WKE_STAR[j]; wkeOrb(p[0], p[1], 5 + Math.sin(t * 2 + j) * 1.2, hue[j], 0.95); }
+  if (i < 8) {
+    const nm = WKE_SAY[i][0], q = WKE_SAY[i][1], p = WKE_STAR[i];
+    const appear = wkeEase(u / 2), rise = wkeEase((u - 10) / 3.2);
+    const x = 210 + (p[0] - 210) * rise, y = 300 + (p[1] - 300) * rise, r = (26 * appear) * (1 - 0.8 * rise) + 5 * rise;
+    wkeOrb(x, y + Math.sin(t * 2) * 4 * (1 - rise), Math.max(4, r), hue[i], appear);
+    if (rise < 0.9) { wkeText(nm, 210, 372, 15, '#fff', appear * (1 - rise * 1.2)); wkePara(q, 410, 17, '#FFF7C2', wkeCl((u - 2) / 1.2, 0, 1) * (1 - rise * 1.4), 320, false); }
+  } else {
+    for (let j = 0; j < 8; j++) wkeOrb(WKE_STAR[j][0], WKE_STAR[j][1], 6 + Math.sin(t * 2 + j), hue[j], 1);
+    const a = wkeCl((t - 159) / 0.8, 0, 1) * wkeCl((165 - t) / 0.8, 0, 1); if (a > 0) wkePara('ツヅリ「みんな、いい顔だった。」', 330, 17, '#fff', a, 330, true);
+  }
+}
+// 4. 地獄変の始まり（和楽器風の長い一拍）
+function wkeHell(t, s4, endT) {
+  const c = wkeC, k = wkeCl((endT - 9 - s4) / 22, 0.6, 3), u = (t - s4) / k, beat = 2.4 * k, bn = Math.floor((t - s4) / beat), bp = ((t - s4) % beat) / beat;
+  const red = wkeCl(u / 5, 0, 1), pulse = Math.exp(-bp * 4);
+  c.fillStyle = '#05000A'; c.fillRect(0, 0, 420, 720); wkeSky(1 - red); c.save(); c.globalAlpha = red; const g = c.createLinearGradient(0, 0, 0, 720); g.addColorStop(0, '#12000A'); g.addColorStop(0.7, '#5A0A14'); g.addColorStop(1, '#B3261E'); c.fillStyle = g; c.fillRect(0, 0, 420, 720); c.restore();
+  c.save(); const sh = pulse * 8 * red; c.translate((Math.random() - .5) * sh, (Math.random() - .5) * sh);
+  wkeStars(1 - red, t); for (let j = 0; j < 8; j++) wkeOrb(WKE_STAR[j][0], WKE_STAR[j][1], 6, WKE_HUE[j], 1 - red);
+  const r = wkeRnd(11); c.strokeStyle = 'rgba(255,60,60,.8)'; c.lineWidth = 3;
+  for (let b = 0; b <= bn && b < 12; b++) { const y = 80 + r() * 520, w = 60 + r() * 300, x0 = r() * (420 - w), pr = b === bn ? wkeEase(bp * 3) : 1; c.beginPath(); c.moveTo(x0, y); c.lineTo(x0 + w * pr, y + (r() - .5) * 30); c.stroke(); }
+  wkeGround(true);
+  // ツヅリ
+  const lift = wkeEase((u - 7) / 11) * 330, tx = 194, ty = 610 - lift, ta = 1 - wkeCl((u - 18.2) / 0.8, 0, 1);
+  if (u > 3) { for (let i = 0; i < 3; i++) { const a = wkeCl((u - 3 - i * 0.7) / 1.2, 0, 1); c.save(); c.globalAlpha = a * ta; c.strokeStyle = i % 2 ? '#FFD600' : '#FF3B6B'; c.lineWidth = 2; c.beginPath(); c.moveTo(tx - 10 + i * 10, -10); c.bezierCurveTo(tx - 20 + i * 14, 200, tx + 20 - i * 14, 300, tx - 4 + i * 4, ty - 50); c.stroke(); c.restore(); } }
+  if (ta > 0.01) wkeTsuzuri(tx, ty, ta, u < 8);
+  if (u > 8 && u < 18) { const f = (u - 8) * 140, rr = wkeRnd(3); for (let i = 0; i < 7; i++) { const px = 150 + rr() * 90 + Math.sin(u * 2 + i) * 14, py = 560 - lift * 0.4 + f * (0.5 + rr()) % 120; c.save(); c.translate(px, Math.min(py, 606)); c.rotate(u * 2 + i); c.fillStyle = '#FFFDF0'; c.globalAlpha = 1 - wkeCl((u - 14) / 4, 0, 1); c.fillRect(-6, -4, 12, 8); c.restore(); } }
+  wkeNinja(236, 610, 1);
+  c.restore();
+  const say = [[6.2, 9.4, 'ツヅリ「……え？」'], [9.4, 13, 'ツヅリ「待って、記録が——\n引っ張られ——」'], [13, 18.6, 'ツヅリ「記録帳の最後の頁、\nまだ白いまま。……\n続きは、あなたが蹴って書いて。」']];
+  say.forEach(l => { const a = wkeCl((u - l[0]) / 0.5, 0, 1) * wkeCl((l[1] - u) / 0.5, 0, 1); if (a > 0) wkePara(l[2], 96, 17, '#fff', a, 330, true); });
+  const a2 = wkeCl((u - 19.4) / 0.8, 0, 1) * wkeCl((21.4 - u) / 0.6, 0, 1); if (a2 > 0) wkePara('……返事は、なかった。', 96, 17, '#FFD1D1', a2, 330, true);
+  const tf = s4 + 22 * k, fa = wkeCl((t - tf) / 1.4, 0, 1);
+  if (fa > 0) {
+    c.fillStyle = 'rgba(0,0,0,' + fa * 0.96 + ')'; c.fillRect(0, 0, 420, 720);
+    const rr = wkeRnd(21); c.save(); c.globalAlpha = fa; c.strokeStyle = '#B3261E'; c.lineWidth = 2; for (let i = 0; i < 10; i++) { c.beginPath(); let x = rr() * 420, y = 0; c.moveTo(x, y); for (let s = 0; s < 9; s++) { x += (rr() - .5) * 50; y += 80; c.lineTo(x, y); } c.stroke(); } c.restore();
+    wkeText('地獄変', 210, 340, 64, '#E5484D', fa); wkeText('― 混沌篇 完 ―', 210, 412, 16, '#FFD1D1', wkeCl((t - tf - 1.2) / 1.2, 0, 1));
+  }
+}
+function wkeFrame(t, endT) {
+  const c = wkeC; c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1;
+  const s4 = Math.min(165, Math.max(60, endT - 26));
+  if (t < 23) wkeRecap(t); else if (t < s4) wkeCalm(t); else wkeHell(t, s4, endT);
+  if (t < 0.8) { c.fillStyle = 'rgba(0,0,0,' + (1 - t / 0.8) + ')'; c.fillRect(0, 0, 420, 720); }
+}
+
+// ---------- 再生 ----------
+function wkePlay(onDone) {
+  if (wkeBusy) return; wkeBusy = true;
+  let audio = null, started = false, useAudio = false, t0 = 0, endT = 205, raf = 0, drone = null, done = false;
+  wkcMuteBgm(true); wkeLayer.style.display = 'block';
+  const finish = () => {
+    if (done) return; done = true; cancelAnimationFrame(raf); wkeSkip.onclick = null;
+    try { if (audio) { audio.pause(); audio.currentTime = 0; } } catch (e) {}
+    if (drone) drone.stop(); wkeLayer.style.display = 'none'; wkcMuteBgm(false); wkeBusy = false;
+    wkeData.cleared = true; wkeData.seen++; wkeSave(); wkeUpdateTitle();
+    try { onDone && onDone(); } catch (e) {}
+  };
+  const startClock = () => { if (started) return; started = true; useAudio = false; t0 = performance.now(); if (!drone) drone = wkcAudioStart('chaos'); };
+  if (bgmOn) {
+    try {
+      audio = new Audio(WKE_BGM); audio.preload = 'auto'; audio.volume = 0.9;
+      audio.addEventListener('loadedmetadata', () => { if (isFinite(audio.duration) && audio.duration > 40) endT = audio.duration; });
+      audio.addEventListener('playing', () => { if (!started) { started = true; useAudio = true; if (isFinite(audio.duration) && audio.duration > 40) endT = audio.duration; } });
+      audio.addEventListener('ended', finish);
+      audio.addEventListener('error', startClock);
+      const pr = audio.play(); if (pr && pr.catch) pr.catch(startClock);
+    } catch (e) { startClock(); }
+    setTimeout(() => { if (!started && !done) startClock(); }, 1800);
+  } else startClock();
+  wkeSkip.onclick = e => { e.stopPropagation(); finish(); };
+  const loop = () => {
+    if (done) return;
+    const t = WKE.freeze !== null ? WKE.freeze : !started ? 0 : useAudio ? audio.currentTime : (performance.now() - t0) / 1000;
+    wkeFrame(t, endT);
+    if (!useAudio && started && t >= endT && WKE.freeze === null) { finish(); return; }
+    raf = requestAnimationFrame(loop);
+  };
+  raf = requestAnimationFrame(loop);
+}
+
+// ---------- クリア後：自動再生・見返し・世界の変化 ----------
+const wke34BaseResult = showResult;
+showResult = function (isClear) {
+  const wasPlaying = gameState === 'playing', story = currentDifficulty === 'story', arc = currentStoryArc, idx = currentStoryIndex;
+  wke34BaseResult.apply(this, arguments);
+  if (!isClear || !wasPlaying || !story || arc !== 'chaos' || idx !== STORY_DATA.chaos.length - 1 || screenResult.classList.contains('hidden')) return;
+  if (wkeData.seen === 0) setTimeout(() => { if (!screenResult.classList.contains('hidden')) wkePlay(() => { const b = document.getElementById('trivia-body'); if (b && !/白い頁/.test(b.textContent)) b.textContent += '\n\n記録帳は、白い頁のまま。続きは、「地獄変」で。'; }); }, 900);
+  else { wkeData.cleared = true; wkeSave(); wkeUpdateTitle(); }
+};
+const wke34Deco = wkcDecorateList;
+wkcDecorateList = function () {
+  wke34Deco.apply(this, arguments);
+  if (!wkeData.cleared) return;
+  const list = document.getElementById('story-stage-list'); if (!list || list.querySelector('.wke-replay')) return;
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'wke-replay'; b.textContent = '混沌篇のエンディングを見返す';
+  b.style.cssText = 'align-self:center;margin:10px 0 4px;padding:8px 14px;background:#1E1B4B;color:#FDE68A;border:3px solid #1E1E24;border-radius:3px;box-shadow:3px 3px 0 #1E1E24;font-family:inherit;font-weight:900;font-size:13px;cursor:pointer;';
+  b.onclick = () => wkePlay();
+  list.appendChild(b);
+};
+// タイトルに、ひとこと（クリア後だけ）
+const wkeTitleLine = document.createElement('div');
+wkeTitleLine.style.cssText = 'position:absolute;left:0;right:0;bottom:30px;text-align:center;font-size:11px;font-weight:900;color:#7F1D1D;opacity:.85;letter-spacing:1px;pointer-events:none;display:none;';
+wkeTitleLine.textContent = '記録帳の席が、空いている。';
+document.getElementById('screen-title').appendChild(wkeTitleLine);
+function wkeUpdateTitle() { wkeTitleLine.style.display = wkeData.cleared ? 'block' : 'none'; }
+wkeUpdateTitle();
+// ツヅリの声は、記録帳に残った声になる（クリア後）
+const wke34UtPush = utPush;
+utPush = function (lines, name) {
+  if (wkeData.cleared && Array.isArray(lines)) lines = lines.map(l => typeof l === 'string' ? l.replace(/^ツヅリ「/, '記録帳に残る声「') : l);
+  return wke34UtPush.call(this, lines, name);
+};
+
+/* SPLIT35 */
+/* タブのタイトルと favicon（favicon.png / .ico / .svg / .jpg を game.js と同じフォルダに置くと使われる） */
+(function () {
+  var WKI_TITLE = 'Google';
+  var WKI_FILES = [['favicon.png', 'image/png'], ['favicon.ico', 'image/x-icon'], ['favicon.svg', 'image/svg+xml'], ['favicon.jpg', 'image/jpeg'], ['favicon.jpeg', 'image/jpeg'], ['favicon.gif', 'image/gif'], ['favicon.webp', 'image/webp']];
+  function wkiTitle() {
+    try {
+      if (document.title !== WKI_TITLE) document.title = WKI_TITLE;
+      var t = document.querySelector('title');
+      if (t && !t.__wki) {
+        t.__wki = 1;
+        new MutationObserver(function () { if (document.title !== WKI_TITLE) document.title = WKI_TITLE; }).observe(t, { childList: true, characterData: true, subtree: true });
+      }
+    } catch (e) {}
+  }
+  function wkiSet(file, type) {
+    try {
+      var head = document.head || document.getElementsByTagName('head')[0];
+      var olds = document.querySelectorAll('link[rel~="icon"],link[rel="apple-touch-icon"]');
+      for (var i = 0; i < olds.length; i++) olds[i].parentNode.removeChild(olds[i]);
+      ['icon', 'shortcut icon', 'apple-touch-icon'].forEach(function (rel) {
+        var l = document.createElement('link');
+        l.rel = rel; l.href = file; if (rel === 'icon') l.type = type;
+        head.appendChild(l);
+      });
+    } catch (e) {}
+  }
+  function wkiProbe(i) {
+    if (i >= WKI_FILES.length) return;
+    var im = new Image();
+    im.onload = function () { wkiSet(WKI_FILES[i][0], WKI_FILES[i][1]); };
+    im.onerror = function () { wkiProbe(i + 1); };
+    im.src = WKI_FILES[i][0] + '?v=' + Date.now();
+  }
+  wkiTitle();
+  wkiProbe(0);
+})();
