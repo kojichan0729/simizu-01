@@ -30086,3 +30086,41 @@ const WKP_HTML = "<!DOCTYPE html>\n<html lang=\"ja\"><head><meta charset=\"utf-8
   open.onclick = e => { e.stopPropagation(); window.wkpOpen(); };
 })();
 /* SPLIT41 */
+
+/* SPLIT42 */
+/* パチンコ場の入場料（最初の1回だけ 2000 コインを払うと、ずっと遊べる） */
+const WKP_FEE = 2000;
+(function () {
+  const wrapper = document.getElementById('game-wrapper');
+  const css = document.createElement('style');
+  css.textContent =
+    '#wkp-fee{position:absolute;inset:0;z-index:100004;background:rgba(30,30,36,.6);display:flex;align-items:center;justify-content:center;padding:14px;font-family:inherit;}#wkp-fee.hidden{display:none;}' +
+    '#wkp-fee .box{width:100%;max-width:340px;background:#FFFDF0;border:4px solid #1E1E24;border-radius:6px;box-shadow:5px 5px 0 #1E1E24;padding:16px;color:#1E1E24;}' +
+    '#wkp-fee h2{margin:0 0 8px;font-size:20px;font-weight:900;}#wkp-fee p{margin:0 0 10px;font-size:12px;font-weight:800;line-height:1.6;color:#334155;}' +
+    '#wkp-fee .have{font-size:13px;font-weight:900;margin-bottom:10px;}#wkp-fee .have b{color:#D97706;}' +
+    '#wkp-fee .row{display:flex;gap:8px;}#wkp-fee button{flex:1;font-family:inherit;font-size:13px;font-weight:900;padding:9px 6px;background:#E2E8F0;color:#1E1E24;border:3px solid #1E1E24;border-radius:3px;box-shadow:2px 2px 0 #1E1E24;cursor:pointer;}' +
+    '#wkp-fee button.pri{background:#FACC15;}#wkp-fee button.dim{opacity:.45;cursor:default;}#wkp-fee button:active{transform:translate(2px,2px);box-shadow:0 0 0 #1E1E24;}' +
+    '#wkp-fee .msg{font-size:11px;font-weight:800;color:#B91C1C;min-height:14px;margin-top:6px;}';
+  document.head.appendChild(css);
+  const dlg = document.createElement('div'); dlg.id = 'wkp-fee'; dlg.className = 'hidden';
+  dlg.innerHTML = '<div class="box"><h2>パチンコ場 入場料</h2><p>ここは、はじめて入るときだけ <b>' + WKP_FEE + ' コイン</b>の入場料が必要です。一度払えば、あとはずっと遊べます。</p>' +
+    '<div class="have">いまのコイン <b id="wkpf-c">0</b></div><div class="row"><button id="wkpf-no">やめる</button><button class="pri" id="wkpf-yes">' + WKP_FEE + 'コイン払う</button></div><div class="msg" id="wkpf-msg"></div></div>';
+  wrapper.appendChild(dlg);
+  const $ = id => document.getElementById(id);
+  const base = window.wkpOpen;
+  function show() { $('wkpf-c').textContent = totalCoins; $('wkpf-msg').textContent = ''; $('wkpf-yes').classList.toggle('dim', totalCoins < WKP_FEE); dlg.classList.remove('hidden'); }
+  window.wkpOpen = function () {
+    if (wkpData.paid) return base.apply(this, arguments);
+    show();
+  };
+  $('wkpf-no').onclick = e => { e.stopPropagation(); dlg.classList.add('hidden'); };
+  $('wkpf-yes').onclick = e => {
+    e.stopPropagation();
+    if (wkpData.paid) { dlg.classList.add('hidden'); return base(); }
+    if (totalCoins < WKP_FEE) { $('wkpf-msg').textContent = 'コインが足りません（あと ' + (WKP_FEE - totalCoins) + ' コイン）'; return; }
+    totalCoins -= WKP_FEE; wkpData.paid = true; wkpData.net = (wkpData.net || 0) - WKP_FEE; wkpSave();
+    try { saveCoinAndSkinData(); } catch (x) { try { localStorage.setItem('wallKickTotalCoins', String(totalCoins)); } catch (y) {} }
+    dlg.classList.add('hidden'); base();
+  };
+  const op = document.getElementById('wkp-open'); if (op) op.onclick = e => { e.stopPropagation(); window.wkpOpen(); };
+})();
