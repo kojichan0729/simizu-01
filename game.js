@@ -30134,7 +30134,7 @@ const WKSEC = (function () {
   const unhex = s => new Uint8Array(s.match(/../g).map(x => parseInt(x, 16)));
   const nativeLog = console.log.bind(console), nativeClear = console.clear.bind(console);
   const saved = {}; ['log', 'info', 'warn', 'error', 'debug', 'table', 'dir', 'trace'].forEach(k => { saved[k] = console[k]; });
-  let admin = false, tripped = false, calm = 0, cover = null, hammer = 0, stage1 = false;
+  let admin = false, tripped = false, calm = 0, cover = null, hammer = 0, stage1 = false, stage2 = false, seq = [];
   const SALT2 = '66019cae9520f3b4f19c3f8961ffcee9', HASH2 = '0faeca4b2ff70699299aaaf1480c87c27e8e60b0a886b4cbcaa088cd272e8b2c';
   const LOCK = 'wkSecLock_v1';
 
@@ -30161,7 +30161,7 @@ const WKSEC = (function () {
 
   // ----- 管理者の間だけ、開発者ツールを許す -----
   function grant() { admin = true; removeCover(); Object.keys(saved).forEach(k => { console[k] = saved[k]; }); }
-  function revoke() { admin = false; stage1 = false; muteConsole(); }
+  function revoke() { admin = false; stage1 = false; stage2 = false; seq.length = 0; muteConsole(); }
   async function verify2(pw) {
     if (!stage1) return { ok: false, err: '最初からやり直してください' };
     if (waitMs() > 0) return { ok: false, wait: waitMs() };
@@ -30172,7 +30172,7 @@ const WKSEC = (function () {
       good = hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unhex(SALT2), iterations: ITER }, key, 256)) === HASH2;
     } catch (e) { return { ok: false, err: '確認できませんでした' }; }
     const s = lockState();
-    if (good) { lockSave({ n: 0, until: 0, level: 0 }); grant(); return { ok: true }; }
+    if (good) { lockSave({ n: 0, until: 0, level: 0 }); stage2 = true; seq.length = 0; return { ok: true }; }
     s.n++;
     if (s.n >= 3) { s.level++; s.until = Date.now() + Math.min(24 * 3600e3, 10 * 60e3 * Math.pow(2, s.level - 1)); s.n = 0; stage1 = false; }
     lockSave(s);
@@ -30225,7 +30225,53 @@ const WKSEC = (function () {
   }, true);
   addEventListener('dragstart', e => { if (!admin) e.preventDefault(); }, true);
 
-  return Object.freeze({ verify, verify2, wait: waitMs, revoke, isAdmin: () => admin });
+  
+  // ----- コナミコマンドと、自動操作（AIなど）への対策 -----
+  const KONAMI = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'Space', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowDown', 'ArrowUp', 'ArrowUp'];
+  function automated() {
+    try {
+      const ua = navigator.userAgent || '';
+      if (navigator.webdriver === true) return true;
+      if (/HeadlessChrome|PhantomJS|Playwright|Puppeteer|Selenium/i.test(ua)) return true;
+      if (window.callPhantom || window._phantom || window.__nightmare || window.domAutomation || window.domAutomationController) return true;
+      const bad = /^(__playwright|__pw_|__pwInitScripts|cdc_|\$cdc_|__selenium|__webdriver|__driver|__puppeteer|_Selenium)/;
+      if (Object.keys(window).some(k => bad.test(k)) || Object.keys(document).some(k => bad.test(k))) return true;
+    } catch (e) {}
+    return false;
+  }
+  function keyfeed(e) {
+    if (!stage2 || admin || !e || !e.isTrusted || e.repeat) return false;
+    if (automated()) return false;
+    seq.push({ c: e.code, t: performance.now() });
+    if (seq.length > 13) seq.shift();
+    if (seq.length < 13 || !seq.every((x, i) => x.c === KONAMI[i])) return false;
+    const dt = seq[12].t - seq[0].t; seq.length = 0;
+    if (dt < 1500 || dt > 120000) return false;       // 速すぎる入力（機械）や、放置は無効
+    grant();
+    return true;
+  }
+  let autoCover = false;
+  setInterval(() => {
+    if (admin || !automated()) return;
+    try { paused = true; } catch (e) {}
+    if (!autoCover) {
+      autoCover = true;
+      const c = document.createElement('div');
+      c.setAttribute('style', 'position:fixed;inset:0;z-index:2147483647;background:#1E1E24;color:#FFFDF0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;font:900 18px/1.8 "M PLUS Rounded 1c",sans-serif;');
+      c.textContent = '自動操作は使えません。';
+      (document.documentElement || document.body).appendChild(c);
+    }
+  }, 700);
+  // プログラムが作った入力（本物の操作ではないもの）は、ゲームに届けない
+  ['keydown', 'keyup', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'click'].forEach(t => {
+    addEventListener(t, e => {
+      if (admin || e.isTrusted) return;
+      if (t === 'click' && e.target && /^(A|INPUT)$/.test(e.target.tagName || '')) return;
+      e.stopImmediatePropagation(); e.preventDefault();
+    }, true);
+  });
+
+  return Object.freeze({ verify, verify2, keyfeed, wait: waitMs, revoke, isAdmin: () => admin });
 })();
 
 // 管理者の合言葉の画面（ハッシュ照合版）に差し替え
@@ -30289,10 +30335,60 @@ function wkPw2Start(net) {
     go.disabled = true; msg.textContent = '確認しています…';
     const r = await WKSEC.verify2(pw.value);
     pw.value = ''; go.disabled = false;
-    if (r.ok) { wkaBaseAdminStart(net); return; }
+    if (r.ok) { wkGlitch(net); return; }
     if (r.err) { msg.textContent = r.err; return; }
     if (r.wait > 0) { wknAdminClose(); return; }
     msg.textContent = 'パスワードが違います（あと ' + r.left + ' 回）';
   };
   setTimeout(() => { try { pw.focus(); } catch (e) { } }, 50);
 }
+
+/* SPLIT45 */
+/* 二つ目のパスワードのあと：画面が真っ黒に「バグった」ように見え、コナミコマンドでだけ管理者が開く。自動操作（AIなど）への対策つき */
+(function () {
+  const OVER = 'wkg-' + Math.random().toString(36).slice(2, 8);
+  let raf = 0, cv = null, g = null, ov = null, key = null, burst = 0, nextBurst = 0, W = 0, H = 0;
+  const TXT = ['FATAL: renderer lost context', 'ERR 0xC0000005', 'segmentation fault (core dumped)', 'TypeError: undefined is not a function', 'NaN NaN NaN NaN', 'stack overflow @ 0x7ffd', 'GL_INVALID_OPERATION', 'unhandled promise rejection', 'null', '▒▓█▓▒░ ▒▓█▓▒░', 'ｴﾗｰ ｴﾗｰ ｴﾗｰ', 'memory access violation', 'sync lost', 'bad frame', '0x00000000'];
+  const R = (a, b) => a + Math.random() * (b - a);
+  function size() { W = cv.width = innerWidth; H = cv.height = innerHeight; }
+  function frame(t) {
+    raf = requestAnimationFrame(frame);
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+    if (t > nextBurst) { burst = t + R(60, 220); nextBurst = t + R(250, 1400); }
+    if (t < burst) {
+      const n = (R(4, 18)) | 0;
+      for (let i = 0; i < n; i++) {                       // ずれた横帯（色ずれつき）
+        const y = R(0, H), h = R(2, 38), x = R(-40, 40);
+        g.fillStyle = 'rgba(255,0,60,.55)'; g.fillRect(x + 6, y, W, h);
+        g.fillStyle = 'rgba(0,255,230,.45)'; g.fillRect(x - 6, y + 1, W, h);
+        g.fillStyle = 'rgba(255,255,255,' + R(.05, .5) + ')'; g.fillRect(R(0, W), y, R(20, W * .6), R(1, 6));
+      }
+      g.font = '700 ' + ((R(10, 26)) | 0) + 'px monospace';
+      for (let i = 0; i < 4; i++) { g.fillStyle = Math.random() < .5 ? '#0f0' : '#f33'; g.fillText(TXT[(Math.random() * TXT.length) | 0], R(0, W * .7), R(20, H)); }
+      if (Math.random() < .12) { g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); }
+      for (let i = 0; i < 260; i++) { g.fillStyle = 'rgba(255,255,255,' + R(.1, .8) + ')'; g.fillRect(R(0, W), R(0, H), R(1, 6), R(1, 2)); }
+    } else if (Math.random() < .03) {
+      g.fillStyle = 'rgba(80,80,80,.5)'; g.fillRect(0, R(0, H), W, 1);
+    }
+  }
+  function stop() { cancelAnimationFrame(raf); if (key) removeEventListener('keydown', key, true); key = null; if (ov) ov.remove(); ov = null; const w = document.getElementById('game-wrapper'); if (w) w.style.visibility = ''; }
+  window.wkGlitch = function (net) {
+    const w = document.getElementById('game-wrapper');
+    try { paused = true; } catch (e) {}
+    try { wkcMuteBgm(true); } catch (e) {}
+    document.querySelectorAll('audio').forEach(a => { try { a.pause(); } catch (e) {} });
+    if (w) w.style.visibility = 'hidden';
+    ov = document.createElement('div'); ov.id = OVER;
+    ov.setAttribute('style', 'position:fixed;inset:0;z-index:2147482000;background:#000;cursor:none;');
+    cv = document.createElement('canvas'); cv.setAttribute('style', 'width:100%;height:100%;display:block;'); ov.appendChild(cv);
+    document.body.appendChild(ov); g = cv.getContext('2d'); size(); addEventListener('resize', size);
+    raf = requestAnimationFrame(frame);
+    key = e => {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (e.repeat) return;
+      if (WKSEC.keyfeed(e)) { stop(); try { wkaBaseAdminStart(net); } catch (x) {} }
+    };
+    addEventListener('keydown', key, true);
+    ['contextmenu', 'pointerdown', 'mousedown', 'touchstart', 'click'].forEach(t => ov.addEventListener(t, ev => { ev.preventDefault(); ev.stopPropagation(); }, true));
+  };
+})();
