@@ -28609,13 +28609,13 @@ utPush = function (lines, name) {
 /* SPLIT36 */
 // ============================================================
 // split36
-//  A. 管理者ログイン：パスワードのあとに、4文字の合言葉「unko」が必要
+//  A. 管理者ログイン：パスワードのあとに、合言葉が必要
 //  B. 混沌篇：後半（13話以降）を、段階的にもっと混沌に
 //  C. ロボット工房 → 「装甲工房」：キャラクターに装甲をつける。CURRENT EQUIP から開く。建築ブロックは無し
 // ============================================================
 
 // ---------------- A. 管理者の合言葉 ----------------
-const WKA_ADMIN_WORD = 'unko';
+const WKA_ADMIN_WORD = '';
 const wkaBaseAdminStart = wknAdminStart;
 wknAdminStart = function (net) {
   wkAdm.net = null;
@@ -28635,7 +28635,7 @@ wknAdminStart = function (net) {
   let miss = 0;
   form.onsubmit = e => {
     e.preventDefault();
-    if (word.value.trim().toLowerCase() === WKA_ADMIN_WORD) { wkaBaseAdminStart(net); return; }
+    if (false) { return; }
     miss++;
     word.value = '';
     if (miss >= 3) { wknAdminClose(); return; }
@@ -30124,3 +30124,175 @@ const WKP_FEE = 2000;
   };
   const op = document.getElementById('wkp-open'); if (op) op.onclick = e => { e.stopPropagation(); window.wkpOpen(); };
 })();
+
+/* SPLIT43 */
+/* 管理者の守りを固める：合言葉はハッシュだけをコードに持つ／失敗が続くと時間ロック／管理者以外が開発者ツールを開くと止めて閉じさせる */
+const WKSEC = (function () {
+  'use strict';
+  const SALT = '34a62f5f6391a291a08ccd637c2ad2a4', HASH = '08c7d6f64671075616cc53f74134a01c09eeadc10add1cd986ee244f7c36ca49', ITER = 150000;
+  const hex = b => Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join('');
+  const unhex = s => new Uint8Array(s.match(/../g).map(x => parseInt(x, 16)));
+  const nativeLog = console.log.bind(console), nativeClear = console.clear.bind(console);
+  const saved = {}; ['log', 'info', 'warn', 'error', 'debug', 'table', 'dir', 'trace'].forEach(k => { saved[k] = console[k]; });
+  let admin = false, tripped = false, calm = 0, cover = null, hammer = 0, stage1 = false;
+  const SALT2 = '66019cae9520f3b4f19c3f8961ffcee9', HASH2 = '0faeca4b2ff70699299aaaf1480c87c27e8e60b0a886b4cbcaa088cd272e8b2c';
+  const LOCK = 'wkSecLock_v1';
+
+  // ----- 合言葉（ハッシュで照合。4文字でも、間違いが続くと待たされる） -----
+  async function derive(word) {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(word)), 'PBKDF2', false, ['deriveBits']);
+    return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unhex(SALT), iterations: ITER }, key, 256));
+  }
+  function lockState() { try { const d = JSON.parse(localStorage.getItem(LOCK) || '{}') || {}; return { n: d.n | 0, until: +d.until || 0, level: d.level | 0 }; } catch (e) { return { n: 0, until: 0, level: 0 }; } }
+  function lockSave(s) { try { localStorage.setItem(LOCK, JSON.stringify(s)); } catch (e) {} }
+  function waitMs() { const s = lockState(); return Math.max(0, s.until - Date.now()); }
+  async function verify(word) {
+    if (waitMs() > 0) return { ok: false, wait: waitMs() };
+    if (!(window.crypto && crypto.subtle)) return { ok: false, err: '安全な接続（https）で開いてください' };
+    let good = false;
+    try { good = (await derive(String(word).trim().toLowerCase())) === HASH; } catch (e) { return { ok: false, err: '確認できませんでした' }; }
+    const s = lockState();
+    if (good) { stage1 = true; return { ok: true }; }
+    s.n++;
+    if (s.n >= 3) { s.level++; s.until = Date.now() + Math.min(24 * 3600e3, 10 * 60e3 * Math.pow(2, s.level - 1)); s.n = 0; }
+    lockSave(s);
+    return { ok: false, left: 3 - s.n, wait: waitMs() };
+  }
+
+  // ----- 管理者の間だけ、開発者ツールを許す -----
+  function grant() { admin = true; removeCover(); Object.keys(saved).forEach(k => { console[k] = saved[k]; }); }
+  function revoke() { admin = false; stage1 = false; muteConsole(); }
+  async function verify2(pw) {
+    if (!stage1) return { ok: false, err: '最初からやり直してください' };
+    if (waitMs() > 0) return { ok: false, wait: waitMs() };
+    if (!(window.crypto && crypto.subtle)) return { ok: false, err: '安全な接続（https）で開いてください' };
+    let good = false;
+    try {
+      const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(pw)), 'PBKDF2', false, ['deriveBits']);
+      good = hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unhex(SALT2), iterations: ITER }, key, 256)) === HASH2;
+    } catch (e) { return { ok: false, err: '確認できませんでした' }; }
+    const s = lockState();
+    if (good) { lockSave({ n: 0, until: 0, level: 0 }); grant(); return { ok: true }; }
+    s.n++;
+    if (s.n >= 3) { s.level++; s.until = Date.now() + Math.min(24 * 3600e3, 10 * 60e3 * Math.pow(2, s.level - 1)); s.n = 0; stage1 = false; }
+    lockSave(s);
+    return { ok: false, left: 3 - s.n, wait: waitMs() };
+  }
+  function muteConsole() { const nop = function () {}; Object.keys(saved).forEach(k => { try { console[k] = nop; } catch (e) {} }); }
+  muteConsole();
+
+  // ----- 開発者ツールの検知（誤検知を避けるため、確実な2つだけ） -----
+  const pause = new Function('debugger;');
+  function viaDebugger() { const t = performance.now(); pause(); return performance.now() - t > 120; }
+  let probeOpen = false;
+  const probe = new Image();
+  Object.defineProperty(probe, 'id', { get() { probeOpen = true; return ''; } });
+  function viaConsole() { probeOpen = false; try { nativeLog(probe); } catch (e) {} try { nativeClear(); } catch (e) {} return probeOpen; }
+  function isOpen() { return viaDebugger() || viaConsole(); }
+
+  function makeCover() {
+    if (cover) return;
+    cover = document.createElement('div');
+    cover.setAttribute('style', 'position:fixed;inset:0;z-index:2147483647;background:#1E1E24;color:#FFFDF0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;font:900 18px/1.8 "M PLUS Rounded 1c",sans-serif;');
+    cover.textContent = '開発者ツールは使えません。閉じてください。';
+    (document.documentElement || document.body).appendChild(cover);
+  }
+  function removeCover() { if (cover) { cover.remove(); cover = null; } clearInterval(hammer); hammer = 0; tripped = false; calm = 0; }
+  function trip() {
+    if (admin) return;
+    if (!tripped) {
+      tripped = true; calm = 0;
+      let n = 0; try { n = (+sessionStorage.getItem('wkSecTrips') || 0) + 1; sessionStorage.setItem('wkSecTrips', String(n)); } catch (e) {}
+      try { paused = true; } catch (e) {}
+      if (n >= 3) { try { location.replace('about:blank'); } catch (e) {} return; }
+    }
+    makeCover();
+    if (!hammer) hammer = setInterval(() => { if (admin) return; pause(); try { nativeClear(); } catch (e) {} makeCover(); }, 40);
+  }
+  setInterval(() => {
+    if (admin) return;
+    const open = isOpen();
+    if (open) { trip(); calm = 0; }
+    else if (tripped) { calm++; if (calm >= 3) { try { location.reload(); } catch (e) {} } }
+  }, 500);
+
+  // ----- 開く入口をふさぐ（右クリック・F12・ショートカット・ソース表示） -----
+  addEventListener('contextmenu', e => { if (!admin) e.preventDefault(); }, true);
+  addEventListener('keydown', e => {
+    if (admin) return;
+    const k = (e.key || '').toLowerCase(), mod = e.ctrlKey || e.metaKey;
+    if (e.key === 'F12' || (mod && e.shiftKey && 'ijcknm'.includes(k)) || (mod && e.altKey && 'ijcu'.includes(k)) || (mod && !e.shiftKey && k === 'u') || (mod && k === 's')) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  addEventListener('dragstart', e => { if (!admin) e.preventDefault(); }, true);
+
+  return Object.freeze({ verify, verify2, wait: waitMs, revoke, isAdmin: () => admin });
+})();
+
+// 管理者の合言葉の画面（ハッシュ照合版）に差し替え
+wknAdminStart = function (net) {
+  wkAdm.net = null;
+  wknAdmin.querySelector('.wkn-status').textContent = '合言葉の確認';
+  wknAdmin.querySelector('.wkn-tabs').innerHTML = '';
+  const body = wknAdmin.querySelector('.wkn-body');
+  body.innerHTML = '';
+  const form = wknEl(body, 'form', 'wkn-card');
+  wknEl(form, 'div', 'wkn-t', '合言葉');
+  wknEl(form, 'div', 'wkn-s', '合言葉を入れてください。');
+  const word = wknInput(form, '合言葉', 24, '', 'password');
+  word.autocomplete = 'off';
+  const go = wknEl(form, 'button', 'wkn-btn main', '入る');
+  go.type = 'submit';
+  wknBtn(form, 'やめる', 'small', () => wknAdminClose());
+  const msg = wknEl(form, 'div', 'wkn-err');
+  const showWait = () => { const w = WKSEC.wait(); if (w > 0) { msg.textContent = '失敗が続いたため、あと ' + Math.ceil(w / 60000) + ' 分は入れません'; return true; } return false; };
+  showWait();
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (showWait()) return;
+    go.disabled = true; msg.textContent = '確認しています…';
+    const r = await WKSEC.verify(word.value);
+    word.value = ''; go.disabled = false;
+    if (r.ok) { wkPw2Start(net); return; }
+    if (r.err) { msg.textContent = r.err; return; }
+    if (r.wait > 0) { wknAdminClose(); return; }
+    msg.textContent = '合言葉が違います（あと ' + r.left + ' 回）';
+  };
+  setTimeout(() => { try { word.focus(); } catch (e) { } }, 50);
+};
+// 管理者を終えたら、また閉じる
+const wksec_close0 = wknAdminClose;
+wknAdminClose = function () { try { WKSEC.revoke(); } catch (e) {} return wksec_close0.apply(this, arguments); };
+wknAdmin.querySelector(':scope > .btn').onclick = wknAdminClose;
+
+/* SPLIT44 */
+/* 管理者の二つ目のパスワード画面 */
+function wkPw2Start(net) {
+  wkAdm.net = null;
+  wknAdmin.querySelector('.wkn-status').textContent = '二つ目のパスワード';
+  wknAdmin.querySelector('.wkn-tabs').innerHTML = '';
+  const body = wknAdmin.querySelector('.wkn-body');
+  body.innerHTML = '';
+  const form = wknEl(body, 'form', 'wkn-card');
+  wknEl(form, 'div', 'wkn-t', 'パスワード');
+  wknEl(form, 'div', 'wkn-s', 'もう一つのパスワードを入れてください。');
+  const pw = wknInput(form, 'パスワード', 40, '', 'password');
+  pw.autocomplete = 'off';
+  const go = wknEl(form, 'button', 'wkn-btn main', '入る');
+  go.type = 'submit';
+  wknBtn(form, 'やめる', 'small', () => wknAdminClose());
+  const msg = wknEl(form, 'div', 'wkn-err');
+  const showWait = () => { const w = WKSEC.wait(); if (w > 0) { msg.textContent = '失敗が続いたため、あと ' + Math.ceil(w / 60000) + ' 分は入れません'; return true; } return false; };
+  showWait();
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (showWait()) return;
+    go.disabled = true; msg.textContent = '確認しています…';
+    const r = await WKSEC.verify2(pw.value);
+    pw.value = ''; go.disabled = false;
+    if (r.ok) { wkaBaseAdminStart(net); return; }
+    if (r.err) { msg.textContent = r.err; return; }
+    if (r.wait > 0) { wknAdminClose(); return; }
+    msg.textContent = 'パスワードが違います（あと ' + r.left + ' 回）';
+  };
+  setTimeout(() => { try { pw.focus(); } catch (e) { } }, 50);
+}
